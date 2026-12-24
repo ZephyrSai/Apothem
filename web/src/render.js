@@ -18,10 +18,10 @@ const PROJECT = `
 float side(float r, float a, float n) { float h = 3.14159265 / n, d = mod(a + h, 2.0 * h) - h; return r * cos(d) / cos(h); }
 vec3 bend(vec3 p) { float r = length(p.xy); if (r < 95.0) return p; float a = atan(p.y, p.x), k = max(mix(side(r, a, sidesA), side(r, a, sidesB), morph) - 95.0, 0.0), t = twist * (r - 95.0) * 0.001, c = cos(t), s = sin(t);
  p.xy = vec2(p.x * c - p.y * s, p.x * s + p.y * c); p.z -= bowl * (bowl < 0.0 ? 500.0 * (1.0 - exp(-k / 500.0)) : 1500.0 * (1.0 - exp(-k / 1500.0))); p.z += ripple * sin(k * 0.0125 - phase) * min(1.0, k / 170.0); return p; }
-vec4 project(vec3 p) { p = bend(p); vec2 q = vec2(p.x * rot.x - p.y * rot.y, p.x * rot.y + p.y * rot.x) + shake;
+vec4 project(vec3 p) { p = bend(p); vec2 q = vec2(p.x * rot.x - p.y * rot.y, p.x * rot.y + p.y * rot.x);
  // tilt.x is how far the field leans, tilt.y which way round it leans.
  vec2 d = vec2(cos(tilt.y), sin(tilt.y)); float ca = cos(tilt.x), sa = sin(tilt.x), l = dot(q, d), z = l * sa + p.z * ca; q += d * (l * ca - p.z * sa - l);
- float D = camera, w = D - z, n = 60.0, f = D + 16000.0, s = 2.0 * D / (768.0 * zoom); return vec4(q.x * s / aspect, -q.y * s, (2.0 * f * (w - n) - w * (f - n)) / (f - n), w); }
+ float D = camera, w = D - z, n = 60.0, f = D + 16000.0, s = 2.0 * D / (768.0 * zoom); q += shake * (w / D); return vec4(q.x * s / aspect, -q.y * s, (2.0 * f * (w - n) - w * (f - n)) / (f - n), w); }
 `;
 const IN = `layout(location=0) in vec3 p; layout(location=1) in vec4 c; layout(location=2) in vec2 uv; out vec4 vc; out vec2 vu; out vec2 vw;
 `;

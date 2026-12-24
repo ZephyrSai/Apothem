@@ -24,10 +24,10 @@ static float3 bend(float3 p, constant Uni& u) {
     p.xy = float2(p.x * c - p.y * s, p.x * s + p.y * c); p.z -= u.bowl * (u.bowl < 0 ? 500 * (1 - exp(-k / 500)) : 1500 * (1 - exp(-k / 1500))); p.z += u.ripple * sin(k * 0.0125 - u.phase) * min(1.0, k / 170); return p;
 }
 static float4 project(float3 p, constant Uni& u) {
-    p = bend(p, u); float2 q = float2(p.x * u.rot.x - p.y * u.rot.y, p.x * u.rot.y + p.y * u.rot.x) + u.shake;
+    p = bend(p, u); float2 q = float2(p.x * u.rot.x - p.y * u.rot.y, p.x * u.rot.y + p.y * u.rot.x);
     // tilt.x is how far the field leans, tilt.y which way round it leans.
     float2 d = float2(cos(u.tilt.y), sin(u.tilt.y)); float ca = cos(u.tilt.x), sa = sin(u.tilt.x), l = dot(q, d), z = l * sa + p.z * ca; q += d * (l * ca - p.z * sa - l);
-    float D = u.camera, w = D - z, n = 60, f = D + 16000, s = 2.0 * D / (768.0 * u.zoom); return float4(q.x * s / u.aspect, -q.y * s, f / (f - n) * (w - n), w);
+    float D = u.camera, w = D - z, n = 60, f = D + 16000, s = 2.0 * D / (768.0 * u.zoom); q += u.shake * (w / D); return float4(q.x * s / u.aspect, -q.y * s, f / (f - n) * (w - n), w);
 }
 
 // How brightly a spot is lit when the level is dark: a pool around the core and a beam where the player looks.
