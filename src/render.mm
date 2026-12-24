@@ -14,7 +14,7 @@ struct Vtx { float x, y, z; __fp16 r, g, b, a; float u, v; };
 static_assert(sizeof(Vtx) == 28);
 struct Uni {
     simd_float4 deep, mid, wall, accent; simd_float2 rot, tilt, shake, res; float zoom, aspect, camera, skew, time, beat, kick, trip, sidesA, sidesB, morph, wave,
-        backdrop, dark, player, orbit, flash, gone, beatGap, warp, groundZ, drift, hdr, waveAmt, bowl, twist, ripple, phase, snare, leadAt, leadAmt, burst;
+        backdrop, dark, player, orbit, flash, gone, beatGap, warp, groundZ, drift, hdr, waveAmt, bowl, twist, ripple, phase, leadAt, leadAmt, burst, pad0;
 };
 struct Layer { simd_float4 colour; float count, step, alphaMult, fall; };
 struct PostU { simd_float2 res; float echo, split, fold, spin, zoom, kick, time, pad; };
@@ -61,7 +61,7 @@ public:
         u.deep = f4(k.deep); u.mid = f4(k.mid); u.wall = f4(k.wall); u.accent = f4(k.accent); u.rot = {std::cos(k.rot), std::sin(k.rot)}; u.tilt = {k.pitch, k.az}; u.shake = {k.shake.x, k.shake.y}; u.res = {(float)w_, (float)h_};
         u.zoom = 1 / std::max(0.05f, k.zoom); u.aspect = (float)w_ / std::max(1, h_); if (u.aspect < 4.f / 3) u.zoom *= (4.f / 3) / u.aspect;
         u.shake *= u.zoom;
-        const float trip = std::min(1.f, k.trip); u.camera = 980 - 150 * k.kick * trip; u.bowl = k.bowl; u.twist = k.twist; u.ripple = k.ripple; u.phase = k.phase; u.snare = k.snare * k.light; u.leadAt = k.leadAt; u.leadAmt = k.leadAmt * k.light; u.burst = k.burst; u.skew = 1; u.time = k.time; u.beat = k.beat; u.kick = k.kick * k.light; u.trip = k.trip; u.sidesA = k.sidesA; u.sidesB = k.sidesB; u.morph = k.morph; u.wave = k.wave; u.waveAmt = k.waveAmt;
+        u.camera = 980; u.bowl = k.bowl; u.twist = k.twist; u.ripple = k.ripple; u.phase = k.phase; u.leadAt = k.leadAt; u.leadAmt = k.leadAmt * k.light; u.burst = k.burst; u.skew = 1; u.time = k.time; u.beat = k.beat; u.kick = k.kick * k.light; u.trip = k.trip; u.sidesA = k.sidesA; u.sidesB = k.sidesB; u.morph = k.morph; u.wave = k.wave; u.waveAmt = k.waveAmt;
         u.backdrop = (float)s.backdrop; u.orbit = sim.radius; u.gone = k.gone; u.beatGap = std::max(40.f, k.beatGap); u.warp = s.warp ? k.trip : 0; u.groundZ = s.depth && !pk ? -kHeight : 0;
         const float ang = mix(sim.lastAngle, sim.angle, sim.justSwapped ? 1.f : k.frac); u.player = ang;
         u.dark = pk ? 0 : k.dark;
@@ -82,7 +82,7 @@ public:
         for (Wall& w : walls_) wall(w, k, H, R);
         add(Batch::Solid, f, true);
         f = (int)world_.size(); iris(k, R * k.punch, H); orbitRing(k, R, ang); add(Batch::Solid, f, false);
-        if (s.glow) { f = (int)world_.size(); float o = R * 0.9f * (0.5f + 0.5f * k.iris); blob({0, 0}, o * 1.5f, mixc(accent, {1, 1, 1, 1}, 0.35f).alpha(0.30f + 0.32f * k.kick + 0.25f * k.iris), 1); add(Batch::Glow, f, false); }
+        if (s.glow) { f = (int)world_.size(); float o = R * 0.9f * (0.5f + 0.5f * k.iris); blob({0, 0}, o * 1.5f, mixc(accent, {1, 1, 1, 1}, 0.35f).alpha(0.30f + 0.08f * k.kick + 0.25f * k.iris), 1); add(Batch::Glow, f, false); }
         mote(sim, k, s, ang, R, accent);
     }
 
@@ -90,7 +90,7 @@ public:
         float ri = std::max(w.rad[0], R * 0.42f), ro = std::max(w.rad[2], R * 0.42f); if (ro - ri < 0.2f || ri > 1300) return;
         float fade = smooth((w.rad[2] - R * 0.42f) / 26.f) , far = sat((ri - 780) / 400.f); fade *= 1 - far;
         // Merge neighbours so a row reads as one piece of glass.
-        const float trip = std::min(1.f, k.trip); const int n = std::clamp((int)std::ceil((ro - ri) / 150), 1, 12); V2 a = polar(w.ang[0], ri), b = polar(w.ang[1], ri); Col body = w.shade ? mixc(k.wall, k.accent, 0.16f) : k.wall, in = mixc(body, k.hot, 0.30f + 0.45f * k.kick * trip), out = body.scaled(0.62f); in.a = out.a = fade;
+        const float trip = std::min(1.f, k.trip); const int n = std::clamp((int)std::ceil((ro - ri) / 150), 1, 12); V2 a = polar(w.ang[0], ri), b = polar(w.ang[1], ri); Col body = w.shade ? mixc(k.wall, k.accent, 0.16f) : k.wall, in = mixc(body, k.hot, 0.30f + 0.10f * k.kick * trip), out = body.scaled(0.62f); in.a = out.a = fade;
         float lip = std::min(5.5f, (ro - ri) * 0.5f); V2 e = polar(w.ang[1], ri + lip), g = polar(w.ang[0], ri + lip); Col hot = k.hot; if (hdr_) hot = {hot.r * 1.9f, hot.g * 1.9f, hot.b * 1.9f, 1}; hot.a = fade; q4(a, b, e, g, 0.6f, hot, hot);
         Col top = body.scaled(0.58f), bot = mixc(body.scaled(0.30f), k.mid, 0.35f); top.a = fade; bot.a = fade; Col flank = top.scaled(0.72f), c0 = in; if (H > 0) face(a, b, H, top, bot);
         for (int i = 1; i <= n; ++i) { float t = (float)i / n, r = mix(ri, ro, t); V2 c = polar(mix(w.ang[1], w.ang[2], t), r), d = polar(mix(w.ang[0], w.ang[3], t), r); Col c1 = mixc(in, out, t); c1.a = fade; q4(a, b, c, d, 0, c0, c1); if (H > 0) { if (!(w.join & 1)) face(d, a, H, flank, bot); if (!(w.join & 2)) face(b, c, H, flank, bot); if (i == n) face(c, d, H, top.scaled(0.4f), bot); } a = d; b = c; c0 = c1; }
@@ -103,11 +103,11 @@ public:
     void iris(const Look& k, float R, float) {
         float rp = R * 0.70f; int n0 = (int)k.sidesA, n1 = (int)k.sidesB, n = std::max(n0, n1); V2 v[16], h[16]; n = std::min(n, 12);
         auto corner = [&](int i) { auto at = [&](int m) { return (std::min((int)std::floor((float)i * m / n + 0.001f), m) + 0.5f) * kTau / m; }; float a = mix(at(n0), at(n1), smooth(k.morph)); return a - kTau / (n * 1.f) * 0.f; };
-        float open = 0.16f + 0.62f * k.iris + 0.06f * k.kick, tw = (1 - open) * 1.25f;
+        float open = 0.16f + 0.62f * k.iris + 0.02f * k.kick, tw = (1 - open) * 1.25f;
         for (int i = 0; i < n; ++i) { float a = corner(i); v[i] = polar(a, rp); h[i] = polar(a + tw, rp * open); }
         for (int i = 0; i < n; ++i) { int j = (i + 1) % n; float sh = 0.16f + 0.10f * std::sin(i * 2.4f + 0.7f); Col c = mixc(k.deep, k.mid, 0.35f + sh), d = mixc(k.deep, k.mid, 0.85f + sh); c.a = d.a = 1;
             tri(v[i], v[j], h[i], 1, c, c, d); tri(v[j], h[j], h[i], 1, c, d, d); edge(v[j], h[i], 0.9f, 1.4f, k.accent.alpha(0.35f)); }
-        Col hole = mixc(k.accent, {1, 1, 1, 1}, 0.45f); hole = hole.scaled(0.30f + 0.38f * k.iris + 0.30f * k.kick); hole.a = 1; for (int i = 1; i + 1 < n; ++i) tri(h[0], h[i], h[i + 1], 1, hole, hole, hole);
+        Col hole = mixc(k.accent, {1, 1, 1, 1}, 0.45f); hole = hole.scaled(0.30f + 0.38f * k.iris + 0.12f * k.kick); hole.a = 1; for (int i = 1; i + 1 < n; ++i) tri(h[0], h[i], h[i + 1], 1, hole, hole, hole);
         Col rim = k.wall; rim.a = 1; for (int i = 0; i < n; ++i) { int j = (i + 1) % n; V2 a = v[i], b = v[j]; q4(a, b, b * 1.075f, a * 1.075f, 1.2f, mixc(rim, k.hot, 0.35f), rim); }
         // slow-time gauge, wrapped round the core
         if (k.flare > 0.001f) { Col c = k.flareOn > 0.01f ? mixc(k.accent, {1, 1, 1, 1}, 0.5f) : k.accent; c.a = 0.95f; int m = 48; for (int i = 0; i < m; ++i) { if ((i + 0.5f) / m > k.flare) break; float a0 = -kPi / 2 + kTau * i / m + 0.012f, a1 = -kPi / 2 + kTau * (i + 1) / m - 0.012f; q4(polar(a0, R * 0.80f), polar(a1, R * 0.80f), polar(a1, R * 0.85f), polar(a0, R * 0.85f), 1.3f, c, c); } }
@@ -122,7 +122,7 @@ public:
         int f = (int)world_.size(); V2 at = polar(ang, R);
         if (k.trail && s.trail && k.trail->size() > 1) { auto& t = *k.trail; for (size_t i = 0; i + 1 < t.size(); ++i) { float l0 = 1 - t[i].y, l1 = 1 - t[i + 1].y; if (l0 <= 0 || l1 <= 0 || std::abs(t[i].x - t[i + 1].x) > 1.0f) continue; Col c0 = accent.alpha(0.55f * l0 * l0), c1 = accent.alpha(0.55f * l1 * l1); float w0 = 5.f * l0, w1 = 5.f * l1;
                 V2 a = polar(t[i].x, R - w0), b = polar(t[i].x, R + w0), c = polar(t[i + 1].x, R + w1), d = polar(t[i + 1].x, R - w1); vert(a, 2, c0, 0, 0); vert(b, 2, c0, 0, 0); vert(c, 2, c1, 0, 0); vert(a, 2, c0, 0, 0); vert(c, 2, c1, 0, 0); vert(d, 2, c1, 0, 0); } }
-        if (s.glow && !sim.dead) blob(at, 34 + 8 * k.kick, accent.alpha(0.55f), 2);
+        if (s.glow && !sim.dead) blob(at, 34 + 3 * k.kick, accent.alpha(0.55f), 2);
         if (k.sparks) for (const Spark& p : *k.sparks) { float l = 1 - p.life / p.span; if (l > 0) blob(p.p, p.size * (0.5f + l), p.c.alpha(p.c.a * l), 3); }
         add(Batch::Glow, f, false); if (sim.dead) return;
         f = (int)world_.size(); float t = ang + sim.tiltDir * rad(17); auto kite = [&](float g, float z, Col c, Col tail) { V2 tip = at + polar(t, 11 + g), l = at + polar(t - rad(102), 6.6f + g), r = at + polar(t + rad(102), 6.6f + g), b = at + polar(t + kPi, 4.6f + g); tri(tip, l, r, z, c, tail, tail); tri(l, b, r, z, tail, tail, tail); };
@@ -134,8 +134,9 @@ public:
     // Pack levels: the level's own flat colours and stacked height.
     void packWorld(const Sim& sim, const Look& k, const Settings& s, float ang, float bt) {
         const Style& y = *k.style; int n = sim.ls.sides; float div = kTau / n; int f = (int)world_.size(); const float R = sim.radius; bool mono = s.contrast;
-        for (int i = 0; i < n; ++i) { Col c = s.backdrop == 0 || mono ? Col{0.02f, 0.02f, 0.02f, 1} : y.bg(i); if (i % 2 == 0 && i == n - 1 && sim.ls.darkenUneven) c = c.scaled(1 / 1.4f); if (s.backdrop == 1) c = c.scaled(0.8f); c.a = 1; c = c.scaled(1 + 0.10f * k.kick * k.trip); float a = rad(y.bgRot) + div * i; // in rings, so it can bend
-            static const float rings[] = {95, 200, 340, 560, 900, 1500, 3000, 12000}; const float beat = 1 + 0.5f * (i & 1 ? k.snare : k.kick) * k.light * std::min(1.2f, k.trip) * (mono ? 0 : 1), dim = s.backdrop == 2 && !mono ? 0.62f : 1; Col c1 = c.scaled(beat), was = c1; c1.a = was.a = 1; V2 p0{}, p1{};
+        auto floor = [&](int i) { Col c = s.backdrop == 0 || mono ? Col{0.02f, 0.02f, 0.02f, 1} : y.bg(i); return i % 2 == 0 && i == n - 1 && sim.ls.darkenUneven ? c.scaled(1 / 1.4f) : c; }; Col mean{0, 0, 0, 1}; for (int i = 0; i < n; ++i) { Col c = floor(i); mean.r += c.r / n; mean.g += c.g / n; mean.b += c.b / n; }
+        for (int i = 0; i < n; ++i) { Col c = mixc(floor(i), mean, k.even); if (s.backdrop == 1) c = c.scaled(0.8f); c.a = 1; c = c.scaled(1 + 0.04f * k.kick * k.trip); float a = rad(y.bgRot) + div * i; // in rings, so it can bend
+            static const float rings[] = {95, 200, 340, 560, 900, 1500, 3000, 12000}; const float beat = 1 + (i & 1 ? 0.03f : 0.10f) * k.kick * k.light * std::min(1.2f, k.trip) * (mono ? 0 : 1), dim = s.backdrop == 2 && !mono ? 0.62f : 1; Col c1 = c.scaled(beat), was = c1; c1.a = was.a = 1; V2 p0{}, p1{};
             for (int j = 0; j < 8; ++j) { V2 q0 = polar(a + div / 2, rings[j]), q1 = polar(a - div / 2, rings[j]); float q = sat(rings[j] / 1600); Col e = mixc(c1, c, q).scaled(mix(1, dim, q)); e.a = 1; if (j) { tri(p0, q0, q1, 0, was, e, e); tri(p0, q1, p1, 0, was, e, was); } else tri({0, 0}, q0, q1, 0, was, e, e); p0 = q0; p1 = q1; was = e; } }
         add(Batch::Solid, f, false);
         int w0 = (int)world_.size(); Col wc = mono ? Col{1, 1, 1, 1} : y.calc(y.wall);
@@ -150,7 +151,7 @@ public:
         Col cap = mono ? Col{0, 0, 0, 1} : y.capCol(); for (int i = 0; i < n; ++i) { float a = div * i; tri(polar(a - div / 2, pr), polar(a + div / 2, pr), {0, 0}, 0, cap, cap, cap); } int c1 = (int)world_.size();
         float effect = s.depth ? y.skew * sim.pulse3D * std::max(0.35f, k.trip) / 0.7f : 0;
         if (s.depth && y.depth >= 1) {
-            float cnt = std::min(60.f, std::floor(y.depth)), step = std::min(1100 / cnt, std::max(y.spacing * y.persp * effect * 3.6f * 1.4f / std::max(0.35f, std::sin(k.pitch)), y.spacing * 5 * (1 + 0.8f * k.kick))); bool own = y.over.a <= 0;
+            float cnt = std::min(60.f, std::floor(y.depth)), step = std::min(1100 / cnt, std::max(y.spacing * y.persp * effect * 3.6f * 1.4f / std::max(0.35f, std::sin(k.pitch)), y.spacing * 5 * (1 + 0.08f * k.kick))); bool own = y.over.a <= 0;
             auto stack = [&](int from, int to, Col c) { if (to > from) batches_.push_back({Batch::Stack, from, to - from, false, {f4({c.r / y.darken, c.g / y.darken, c.b / y.darken, c.a}), cnt, step, y.alphaMult, y.alphaFall}}); };
             Col o = mono ? Col{0.5f, 0.5f, 0.5f, 1} : y.overCol(); if (y.darken == 0) o = {0, 0, 0, 0}; stack(w0, w1, own && !mono ? wc : o); stack(w1, p1, o); stack(p1, t1, own && !mono ? pc : o);
         }
@@ -227,7 +228,7 @@ public:
             [e setDepthStencilState:dOff_]; if (!post) drawUI(e, pUI_); [e endEncoding];
         }
         if (post) {
-            PostU p{}; p.res = {(float)w_, (float)h_}; float t = look_.trip; p.echo = set_.echo ? t : 0; p.split = set_.split ? t : 0; p.fold = set_.kaleido ? t : 0; p.spin = 0.010f * t; p.zoom = 0.985f - 0.02f * look_.kick * t; p.kick = look_.kick; p.time = look_.time;
+            PostU p{}; p.res = {(float)w_, (float)h_}; float t = look_.trip; p.echo = set_.echo ? t : 0; p.split = set_.split ? t : 0; p.fold = set_.kaleido ? t : 0; p.spin = 0.010f * t; p.zoom = 0.985f - 0.006f * look_.kick * t; p.kick = look_.kick; p.time = look_.time;
             auto pass = [&](id<MTLTexture> to, id<MTLRenderPipelineState> ps, id<MTLTexture> a, id<MTLTexture> b, bool ui) { MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor]; rp.colorAttachments[0].texture = to; rp.colorAttachments[0].loadAction = MTLLoadActionDontCare; rp.colorAttachments[0].storeAction = MTLStoreActionStore; id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:rp]; [e setRenderPipelineState:ps]; [e setFragmentBytes:&p length:sizeof p atIndex:0]; [e setFragmentTexture:a atIndex:0]; [e setFragmentTexture:b atIndex:1]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; if (ui) drawUI(e, pUI1_); [e endEncoding]; };
             if (fresh_) { fresh_ = false; for (auto& x : echo_) { MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor]; rp.colorAttachments[0].texture = x; rp.colorAttachments[0].loadAction = MTLLoadActionClear; rp.colorAttachments[0].storeAction = MTLStoreActionStore; [[cb renderCommandEncoderWithDescriptor:rp] endEncoding]; } }
             if (set_.echo || set_.kaleido) { pass(echo_[1], pEcho_, scene_, echo_[0], false); std::swap(echo_[0], echo_[1]); }

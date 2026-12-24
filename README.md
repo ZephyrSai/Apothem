@@ -13,11 +13,11 @@ The game has strong motion and flashing light. The first screen asks how much yo
 
 ## Levels that evolve
 
-About every ten seconds a level moves up a stage, on the beat. The music dips for a moment, and as it comes back the room flashes, spins and settles into a new lean, shape and colour, and
+About every ten seconds a level moves up a stage, on the beat. The music dips for a moment, and as it comes back the room glows, turns and settles into a new lean, shape and colour, and
 the new stage is called out on screen.
 
 A level starts almost flat, so it is easy to read. With each stage the camera leans over further and the floor and walls bend more, into
-tunnels and domes. Every bass hit makes the whole field jump in size, and the drums and melody drive the light and the walls. What you see never changes what you hit: the ring the player moves on stays flat.
+tunnels and domes. The whole field swells softly on the main beats, and the light follows. What you see never changes what you hit: the ring the player moves on stays flat.
 
 Every part of this has its own switch under Settings, Trip, and the "Still" preset turns off the flashes and most of the motion.
 

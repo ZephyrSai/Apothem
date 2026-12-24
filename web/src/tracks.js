@@ -1,6 +1,6 @@
 // Apothem for the browser - which credited track each level plays, and what the bass, drums and melody are doing at any beat,
 // so the picture moves with what is heard. Mirrors src/tracks.hpp.
-import { hashStr, mod, mix } from './core.js';
+import { hashStr, mod, mix, approach } from './core.js';
 export const PCM = 44100, HOP = 441, LEAD = 1323;                  // the tracks' own rate; 100 looks a second; the little that is kept before the first beat
 export function readTracks(text) {
     const all = new Map(), level = new Map(); for (const l of text.split('\n')) {
@@ -36,10 +36,15 @@ export class Ear {
 }
 
 // What to do with the picture right now. Without a track, or before it has arrived, a plain beat stands in.
+// The main beat as one soft swell. It rises over an eighth of a second, is fullest exactly on the beat, and has sunk away before the next
+// one starts. Fast tracks swell on every other beat, so it never comes more than about 2.4 times a second, and no single hit can make the picture jump.
+const swell = x => x <= 0 ? 0 : x >= 1 ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * x);
 export class Pulse {
-    constructor() { this.kick = this.snare = this.bass = this.lead = this.note = 0; }
-    read(curves, play, beat) {
-        if (!curves || !play) { const b = Math.floor(beat), f = beat - b; this.kick = Math.exp(-3.6 * f); this.snare = b & 1 ? 0.7 * Math.exp(-4 * f) : 0; this.bass = 0.6 * Math.exp(-1.8 * f); this.lead = 0; this.note = b; return; }
-        const n = curves.length / 5, t = mod(play.from + beat, play.track.beats) * 6000 / play.track.bpm, i = Math.min(n - 1, Math.floor(t)), j = Math.min(n - 1, i + 1), f = t - Math.floor(t), get = q => mix(curves[i * 5 + q], curves[j * 5 + q], f) / 255; this.kick = get(0); this.snare = get(1); this.bass = get(2); this.lead = get(3); this.note = curves[i * 5 + 4];
+    constructor() { this.beat = this.lead = this.note = 0; }
+    read(curves, play, beat, bpm, dt) {
+        const every = bpm > 140 ? 2 : 1, gap = every * 60 / bpm, all = ((play ? play.from : 0) + beat) / every, at = (all - Math.floor(all)) * gap, rise = Math.min(0.125, gap * 0.4), up = at > gap - rise, main = (Math.floor(all) + (up ? 1 : 0)) * every;
+        const e = up ? swell(1 - (gap - at) / rise) : swell(1 - at / Math.min(0.6, gap - rise)); let hard = 0.6, sung = 0;
+        if (curves && play) { const n = curves.length / 5, c = Math.round(mod(main, play.track.beats) * 6000 / play.track.bpm); hard = 0; for (let i = Math.max(0, c - 8); i <= Math.min(n - 1, c + 8); ++i) { hard = Math.max(hard, curves[i * 5] / 255); sung = Math.max(sung, curves[i * 5 + 3] / 255); } this.note = curves[Math.min(n - 1, c + 4) * 5 + 4]; } else this.note = main;
+        this.beat = approach(this.beat, e * (0.4 + 0.6 * hard) * (mod(main, 4) === 0 ? 1 : 0.85), 45, dt); this.lead = approach(this.lead, e * sung, 45, dt);
     }
 }

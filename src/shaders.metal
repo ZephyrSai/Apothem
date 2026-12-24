@@ -12,7 +12,7 @@ struct Uni {
     float backdrop, dark, player, orbit;
     float flash, gone, beatGap, warp;
     float groundZ, drift, hdr, waveAmt, bowl, twist, ripple, phase;
-    float snare, leadAt, leadAmt, burst;
+    float leadAt, leadAmt, burst, pad0;
 };
 struct Out { float4 pos [[position]]; half4 c; float2 uv; float2 w; };
 
@@ -35,7 +35,7 @@ static float lit(float2 w, constant Uni& u) {
     if (u.dark <= 0) return 1;
     float r = length(w), a = atan2(w.y, w.x) - u.player; a = abs(a - 6.2831853 * round(a / 6.2831853));
     float pool = exp(-max(0.0, r - u.orbit) / 95.0), beam = smoothstep(0.75, 0.12, a) * exp(-r / 620.0);
-    return mix(1.0, clamp(max(pool, beam) + u.kick * 0.10 + u.waveAmt * 0.5, 0.0, 1.0), u.dark);
+    return mix(1.0, clamp(max(pool, beam) + u.kick * 0.06 + u.waveAmt * 0.5, 0.0, 1.0), u.dark);
 }
 
 vertex Out world_v(uint i [[vertex_id]], const device Vtx* v [[buffer(0)]], constant Uni& u [[buffer(1)]]) {
@@ -71,20 +71,20 @@ fragment half4 ground_f(GOut in [[stage_in]], constant Uni& u [[buffer(1)]]) {
     float2 w = in.w; float r = length(w), a = atan2(w.y, w.x);
     if (u.warp > 0) { float k = u.warp * 0.05; a += k * sin(r * 0.011 - u.time * 1.1); }
     float s = mix(sector(a, u.sidesA, r), sector(a, u.sidesB, r), u.morph), far = saturate(r / 900.0);
-    float3 base = mix(u.mid.rgb, u.deep.rgb, pow(far, 0.75)); float3 c = base * (mix(0.62, 1.0, s) + u.trip * (0.95 * u.kick * s + 0.80 * u.snare * (1 - s)) * exp(-r / 1100));
-    { float id = floor(a / 6.2831853 * u.sidesB + 0.5); id -= u.sidesB * floor(id / u.sidesB); float lead = u.leadAt - u.sidesB * floor(u.leadAt / u.sidesB); if (abs(id - lead) < 0.5) c += u.accent.rgb * u.leadAmt * 0.34 * u.trip * smoothstep(60.0, 260.0, r) * exp(-r / 700); }
+    float3 base = mix(u.mid.rgb, u.deep.rgb, pow(far, 0.75)); float3 c = base * (mix(0.62, 1.0, s) + u.trip * 0.10 * u.kick * s * exp(-r / 1100));
+    { float id = floor(a / 6.2831853 * u.sidesB + 0.5); id -= u.sidesB * floor(id / u.sidesB); float lead = u.leadAt - u.sidesB * floor(u.leadAt / u.sidesB); if (abs(id - lead) < 0.5) c += u.accent.rgb * u.leadAmt * 0.10 * u.trip * smoothstep(60.0, 260.0, r) * exp(-r / 700); }
     if (u.backdrop < 0.5) return half4(half3(base * 0.10 * s), 1);
     if (u.backdrop > 1.5) {
         // light bending through glass: bright creases where two slow waves fold over each other
         float2 p = w * 0.0040; float t = u.time * 0.22, g = 0, amp = 1;
         for (int i = 0; i < 3; ++i) { p += float2(sin(p.y * 1.7 + t * (1.0 + 0.3 * i)), cos(p.x * 1.6 - t * (0.9 + 0.25 * i))) * 0.62; float2 e = abs(sin(p * 1.35 + float2(t, -t))); g += amp * pow(saturate(1.0 - 0.5 * (e.x + e.y)), 5.0); p = p * 1.42 + 1.7; amp *= 0.62; }
-        float3 tint = mix(u.wall.rgb, u.accent.rgb, 0.5 + 0.5 * sin(r * 0.006 - u.time * 0.4 + a * 2.0)); c += tint * g * (0.16 + 0.24 * u.trip) * smoothstep(70.0, 330.0, r) * (1.0 + u.kick * 0.8 * u.trip);
+        float3 tint = mix(u.wall.rgb, u.accent.rgb, 0.5 + 0.5 * sin(r * 0.006 - u.time * 0.4 + a * 2.0)); c += tint * g * (0.16 + 0.24 * u.trip) * smoothstep(70.0, 330.0, r) * (1.0 + u.kick * 0.15 * u.trip);
         // a far, slow iris behind everything
         float n8 = 9.0, tw = a + 0.0011 * r + u.time * 0.05; float bl = abs(fract(tw / 6.2831853 * n8) - 0.5) * 2.0; c *= 1.0 - 0.20 * smoothstep(0.90, 1.0, bl) * smoothstep(120.0, 420.0, r);
         // rings that arrive on the beat
         float ph = (r - u.orbit) / u.beatGap + u.beat; float ring = abs(fract(ph) - 0.5); ring = smoothstep(0.5 - 5.0 / u.beatGap, 0.5, ring);
-        c += u.accent.rgb * ring * (0.10 + 0.55 * u.kick * u.trip) * (1 - smoothstep(200.0, 1300.0, r)) * step(u.orbit, r);
-        c *= 1.0 + u.kick * 0.40 * u.trip * exp(-r / 600.0);
+        c += u.accent.rgb * ring * (0.10 + 0.10 * u.kick * u.trip) * (1 - smoothstep(200.0, 1300.0, r)) * step(u.orbit, r);
+        c *= 1.0 + u.kick * 0.08 * u.trip * exp(-r / 600.0);
     }
     float wv = exp(-pow((r - u.wave) / 46.0, 2.0)) * u.waveAmt; c += mix(u.accent.rgb, u.wall.rgb, 0.3) * wv * 1.1 + (u.accent.rgb * 0.5 + 0.18) * u.burst * exp(-r / 1500);
     c *= lit(w, u); float l = dot(c, float3(0.3, 0.59, 0.11)); c = mix(c, float3(l) * 0.6, u.gone * 0.75);

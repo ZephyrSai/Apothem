@@ -10,7 +10,7 @@ struct Spark { V2 p, v; float life = 0, span = 1, size = 4; Col c; };
 
 struct Look {                                  // everything visual about this moment
     Col deep, mid, wall, accent, hot{1, 1, 1, 1};
-    float rot = 0, pitch = 0, az = kPi / 2, bowl = 0, twist = 0, ripple = 0, phase = 0, lift = 1, punch = 1, burst = 0, light = 1, zoom = 1, time = 0, beat = 0, kick = 0, snare = 0, bass = 0, leadAt = 0, leadAmt = 0, trip = 0.7f, beatGap = 200;
+    float rot = 0, pitch = 0, az = kPi / 2, bowl = 0, twist = 0, ripple = 0, phase = 0, lift = 1, punch = 1, burst = 0, light = 1, zoom = 1, time = 0, beat = 0, kick = 0, even = 0, leadAt = 0, leadAmt = 0, trip = 0.7f, beatGap = 200;
     float sidesA = 6, sidesB = 6, morph = 1, wave = 0, waveAmt = 0, gone = 0, flash = 0, iris = 0.2f; Col flashCol{1, 1, 1, 1};
     V2 shake; float flare = 0, flareOn = 0, dark = 0, blinkReady = 0; float frac = 1;       // how far between two steps
     const Style* style = nullptr;              // set for pack levels

@@ -35,7 +35,7 @@ public:
 private:
     void evolve(const Settings& set);
     void burst(V2 at, int n, float speed, Col c, float size, float span);
-    Rng rng_{77}; float t_ = 0, rot_ = 0, lastRot_ = 0, shake_ = 0, dead_ = 0, wave_ = 9, az_ = kPi / 2, whirl_ = 0, push_ = 0, pose_[6]{}; int sides_ = 6, lv_ = 0; bool init_ = false; Pulse pulse_;
+    Rng rng_{77}; float t_ = 0, rot_ = 0, lastRot_ = 0, shake_ = 0, dead_ = 0, wave_ = 9, az_ = kPi / 2, whirl_ = 0, push_ = 0, pushTo_ = 0, hear_ = 0, spin_ = 0, wasRot_ = 0, pose_[6]{}; int sides_ = 6, lv_ = 0; bool init_ = false; Pulse pulse_;
 };
 
 enum class Key : uint8_t { Left, Right, Up, Down, Act, Enter, Back, Tab, Focus, Slow, Replay, Options, Count };
