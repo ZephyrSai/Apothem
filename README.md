@@ -62,6 +62,9 @@ you can add it to the home screen and play offline.
 | Hold SLOW | Slow time, once charged |
 | Swipe the level wheel | Choose a level |
 
+The FULL SCREEN button in the corner, the F key and Settings, Graphics all fill the screen. iPhones do not let a web page do
+that, so there the button explains how to add the game to the home screen, where it does fill the screen.
+
 On phones the game is made to be played sideways. Android phones lock it sideways when you press PLAY; iPhones do not
 allow that, so holding one upright shows a reminder, with a button to play upright anyway. Turning the phone during a
 run pauses it. Settings, Extras, "Sideways on phones" switches this off.
