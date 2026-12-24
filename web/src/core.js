@@ -33,5 +33,5 @@ export class Rng {                                             // xoshiro128++ s
 export const Sfx = { Move: 0, Select: 1, Back: 2, Start: 3, Stage: 4, Graze: 5, Blink: 6, BlinkReady: 7, Beep: 8, Death: 9, Best: 10, Slow: 11 };
 // Every extra and every visual effect has its own switch.
 export const defaults = () => ({ sideways: true, fps: 0, scale: 0, smoothing: true, glow: true, depth: true, backdrop: 2, particles: true, trip: 0.7, spin: true, tilt: true, field: true, pulse: true, drift: true, warp: true, shake: true, flash: true, echo: false, split: false, kaleido: false,
-    flare: true, trail: true, banners: true, demo: true, liveMusic: true, replays: true, stats: false, buttons: true, buzz: true, speed: 0, practice: false, contrast: false, music: 0.7, sfx: 0.8, welcomed: false });
+    flare: true, trail: true, banners: true, demo: true, vary: true, replays: true, stats: false, buttons: true, buzz: true, speed: 0, practice: false, contrast: false, music: 0.7, sfx: 0.8, welcomed: false });
 export const speedFactor = s => 1 - 0.1 * s.speed, needsPost = s => s.trip > 0.01 && (s.echo || s.split || s.kaleido);

@@ -93,7 +93,7 @@ struct Settings {
     bool echo = false, split = false, kaleido = false;
     // Extras
     bool flare = true;        // close calls charge slow time
-    bool trail = true, banners = true, demo = true, liveMusic = true, replays = true, stats = false;
+    bool trail = true, banners = true, demo = true, vary = true, replays = true, stats = false;
     // Assist
     int speed = 0;            // 0 = 100 %, 1 = 90, 2 = 80, 3 = 70, 4 = 60
     bool practice = false, contrast = false;

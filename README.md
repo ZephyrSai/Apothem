@@ -1,7 +1,8 @@
 # Apothem
 
 A reflex game for the browser and the Mac. You are a point of light inside a closing iris; stay in the gaps.
-It has eleven levels of its own and also plays 22 levels from the Open Hexagon packs, each with its own song.
+It has eleven levels of its own and also plays 22 levels from the Open Hexagon packs, set to
+chiptune and club tracks by Eric Skiff and Shane Ivers.
 
 **[Play it in your browser](https://zephyrsai.github.io/Apothem/)** on a phone, tablet or computer, or
 **[download the Mac app](https://github.com/ZephyrSai/Apothem/releases/latest)**.
@@ -12,12 +13,11 @@ The game has strong motion and flashing light. The first screen asks how much yo
 
 ## Levels that evolve
 
-About every ten seconds a level moves up a stage, on the beat. The song builds up, goes quiet for a moment, then drops into
-a new part, often in a higher key. At the same instant the room flashes, spins and settles into a new lean, shape and colour, and
+About every ten seconds a level moves up a stage, on the beat. The music dips for a moment, and as it comes back the room flashes, spins and settles into a new lean, shape and colour, and
 the new stage is called out on screen.
 
-In between, the camera circles the room, the floor and walls bend into tunnels and domes, and the drums, bass and melody
-drive the light, the walls and the camera. What you see never changes what you hit: the ring the player moves on stays flat.
+A level starts almost flat, so it is easy to read. With each stage the camera leans over further and the floor and walls bend more, into
+tunnels and domes. Every bass hit makes the whole field jump in size, and the drums and melody drive the light and the walls. What you see never changes what you hit: the ring the player moves on stays flat.
 
 Every part of this has its own switch under Settings, Trip, and the "Still" preset turns off the flashes and most of the motion.
 
@@ -37,7 +37,7 @@ It needs macOS 26 or later on Apple silicon.
 | Shift | Move slowly |
 | Space or ↑ | Jump to the far side, in levels that allow it |
 | ↓ or S (hold) | Slow time, once close calls have charged the ring (Apothem levels) |
-| Esc | Pause |
+| Esc, Q or Backspace | Pause, or go back a screen |
 | Space, after a run | Start again |
 | R | Watch your last run, or your best run from the menu |
 | Tab | Switch between Apothem levels and Open Hexagon |
@@ -54,21 +54,39 @@ versions 1.92 and 2.0 do not load.
 
 ## Music
 
-Every level has its own song, written for this game and played live, so there are no music files in the app.
-Each song has a hook, a chorus over the same chords, a riff, and a last part where hook and chorus play together. A run starts
-on a random part and moves on each time the level evolves.
+The tracks are by two artists who share their work under the
+[Creative Commons Attribution 4.0 licence](https://creativecommons.org/licenses/by/4.0/):
 
-The tunes are written in `tools/compose.py`, which makes `src/songs.inc`; `node tools/level-songs.mjs --write` then measures every
-song and evens out the loudness, without playing anything aloud. The instruments are in `src/synth.cpp`.
+- **Eric Skiff**, from *Resistor Anthems*, available at [EricSkiff.com/music](http://EricSkiff.com/music):
+  A Night Of Dizzy Spells, Underclocked (underunderclocked mix), Chibi Ninja, We're the Resistors, Ascending,
+  Arpanauts, HHavok-main, Digital Native, Behind the waterfall lies the beginning, There's a Power Here.
+- **Shane Ivers**, [silvermansound.com](https://www.silvermansound.com):
+  [80s Motivational Chiptune](https://www.silvermansound.com/free-music/80s-motivational-chiptune),
+  [Broke](https://www.silvermansound.com/free-music/broke),
+  [ChipStep](https://www.silvermansound.com/free-music/chipstep),
+  [Mercury](https://www.silvermansound.com/free-music/mercury),
+  [Pulsar](https://www.silvermansound.com/free-music/pulsar),
+  [Robotertanz](https://www.silvermansound.com/free-music/robotertanz),
+  [Seismic](https://www.silvermansound.com/free-music/seismic),
+  [Slam](https://www.silvermansound.com/free-music/slam),
+  [Xenon Sentry](https://www.silvermansound.com/free-music/xenon-sentry).
+
+Changes made for this game: each track was cut to a loop, its loudness was evened out, and it was saved again as MP3. While
+playing, the game changes the speed slightly to match each level's tempo. The artists have not endorsed this game.
+
+Each level is matched to one track, and the menu shows which. Levels that share a track start at different places in it. The game listens
+to each track once, when it loads, to find the bass hits, drums and melody that move the picture.
+
+`node tools/tracks.mjs <folder with the originals>` cuts the loops and writes `src/tracks.inc`, which also holds the list of levels and tracks.
 
 If you own Open Hexagon, you can hear its original songs on its levels: Settings, Sound, "Your own copies"
 opens a folder, and any of its `.ogg` files you put there are used at once.
 
 ## Browser version
 
-`docs/index.html` is the whole game in one page: same levels, same songs, same settings. It is
-[online here](https://zephyrsai.github.io/Apothem/), and it also works if you just double-click the file. On a phone
-you can add it to the home screen and play offline.
+`docs/index.html` is the whole game in one page: same levels, same settings, with the tracks next to it in `docs/music`. It is
+[online here](https://zephyrsai.github.io/Apothem/). It also opens if you just double-click the file, but without music. On a phone
+you can add it to the home screen and play offline, with every track you have already heard.
 
 | Touch | What it does |
 |---|---|
@@ -79,6 +97,10 @@ you can add it to the home screen and play offline.
 
 The FULL SCREEN button in the corner, the F key and Settings, Graphics all fill the screen. iPhones do not let a web page do
 that, so there the button explains how to add the game to the home screen, where it does fill the screen.
+Safari and Firefox leave full screen whenever you press Esc, so use Q there to go back.
+
+The game draws as many frames as the browser allows. Safari on a Mac stops at 60 a second unless you turn off
+"Prefer Page Rendering Updates near 60fps" under Settings, Feature Flags; Chrome, Edge and Opera follow the screen.
 
 On phones the game is made to be played sideways. Android phones lock it sideways when you press PLAY; iPhones do not
 allow that, so holding one upright shows a reminder, with a button to play upright anyway. Turning the phone during a

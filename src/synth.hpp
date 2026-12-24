@@ -1,46 +1,37 @@
-// Apothem - music and sound effects, played live. There are no audio files in the game: songs.inc
-// holds the notes of each song and this file holds the instruments, drum kits, echo and room.
+// Apothem - plays the tracks at each level's tempo and makes the sound effects.
 #pragma once
-#include "songs.hpp"
+#include "tracks.hpp"
 
 namespace apo {
 
 constexpr int kRate = 48000, kBlk = 32;        // sound is worked out in blocks of 32 samples
+using Pcm = std::shared_ptr<const Samples>;
 
-struct Svf { float a = 0, b = 0; };
-struct Voice { float ph[7]{}, f = 220, ft = 220, t = 9, rt = 9, left = 0, e = 0, vel = 1, lfo = 0; int n = 0; bool on = false; Svf lo[2], fo[3]; };
-
-// One song being played.
-class Band {
-public:
-    Band() : del_(2 * 32768), rev_(4 * 4096) {}
-    void start(const Song& s, float bpm, double beat, const Cues& cues);
-    void render(float* L, float* R, float key, float rate, int heat, bool drop);            // adds one block
-    void seek(double b) { beat = b; last_ = (int64_t)std::floor(b * 4 + 1e-6); }
-    double beat = 0; float bpm = 120, gain = 0, goal = 0, slope = 1; const Song* song = nullptr; Cues cues{Cue{}}; int lift = 0;
+// One track being played: at the level's tempo, from the level's place in it, round and round.
+struct Deck {
+    const Track* track = nullptr; Pcm pcm; float bpm = 120, gain = 0, goal = 0, slope = 1; double beat = 0, from = 0;
+    void start(const Track* t, Pcm p, float b, double at, double where) { track = t; bpm = b; beat = at; from = where; per_ = 60.0 / t->bpm * kPcm; put(std::move(p)); }
+    void put(Pcm p) { pcm = std::move(p); x_ = 0; in_ = 0; if (pcm) pos_ = at(beat); }
+    void seek(double b) { beat = b; if (pcm) { old_ = pos_; x_ = 1; pos_ = at(b); } }     // every jump, and the join where the track goes round, blends over 15 thousandths of a second
+    void render(float* L, float* R, float rate);        // adds one block
 private:
-    struct Hit { float t = 9, ph = 0, ph2 = 0, a = 0, x = 0, y = 0, z = 0, vel = 0, p = 1; int k = 0; };
-    void step(int64_t k, int heat, float stepSec); void play(Voice& v, int patch, float hz, float sec, float vel, bool slide);
-    void voice(Voice& v, int patch, float key, float level, float pan, float duck, float bright); void drums(int heat);
-    float hz(int degree, int octave, bool sharp = false) const; float noise() { ns_ ^= ns_ << 13; ns_ ^= ns_ >> 17; ns_ ^= ns_ << 5; return (float)(int32_t)ns_ * 4.656612e-10f; }
-    int64_t last_ = -1; int chord_ = 1, barIn_ = 0; float chordHz_[8]{}; uint32_t ns_ = 0x12345678;
-    Voice bass_, lead_, alt_, keys_[4], pad_[4]; int keyAt_ = 0; Hit kick_, snare_, clap_, hat_, open_, perc_, crash_, rise_, boom_; float duck_ = 0, duckS_ = 0;
-    float dry_[2][kBlk], echo_[2][kBlk], room_[2][kBlk]; std::vector<float> del_, rev_; int dp_ = 0, rp_ = 0; float dl_[2]{}, rl_[4]{}, ap_[2][512]{}; int apAt_ = 0; float hatHold_ = 0, nl_[3]{}, tl_[2]{};
+    double at(double b) const { double m = std::fmod(from + b, track->beats); return kLead + (m < 0 ? m + track->beats : m) * per_; }
+    double per_ = 1, pos_ = 0, old_ = 0; float x_ = 0, in_ = 0;
 };
 
 class Synth {
 public:
-    Synth(); 
-    void track(const std::string& level, float bpm, double startBeat, float fade, const Cues& cues = {Cue{}});          // blends into a level's song over `fade` seconds
+    void track(const Track* t, Pcm pcm, float bpm, double startBeat, float fade, double from);          // blends into a track over `fade` seconds
+    void give(const Track* t, const Pcm& pcm) { if (next_.on && next_.track == t) next_.pcm = pcm; for (Deck& d : deck_) if (d.track == t && !d.pcm) d.put(pcm); }      // a track has loaded
     void trigger(Sfx s, float value);
     void render(float* stereo, int frames);     // frames: a multiple of kBlk
-    float musicGain = 0.7f, sfxGain = 0.8f, open = 1, speed = 1; int intensity = 0; bool playing = false, braking = false; float ease = 0.0008f;     // how fast the music opens or closes as a whole
-    void setCues(const Cues& c) { Cues& now = next_.on ? next_.cues : band_[cur_].cues; if (now != c) now = c; } double beat() const { return next_.on ? next_.beat : band_[cur_].beat; } void seek(double b) { if (next_.on) next_.beat = b; else band_[cur_].seek(b); } float bpm() const { return next_.on ? next_.bpm : band_[cur_].bpm; } bool waiting() const { return next_.on; }
+    float musicGain = 0.7f, sfxGain = 0.8f, open = 1, speed = 1; bool playing = false, braking = false; float ease = 0.0008f;     // how fast the music opens or closes as a whole
+    double beat() const { return next_.on ? next_.beat : deck_[cur_].beat; } void seek(double b) { if (next_.on) next_.beat = b; else deck_[cur_].seek(b); } float bpm() const { return next_.on ? next_.bpm : deck_[cur_].bpm; } bool waiting() const { return next_.on; }
 private:
     struct Shot { Sfx kind = Sfx::Count; float t = 0, v = 0, ph = 0, ph2 = 0, lp = 0; };
     float note(int degree, int octave) const; void sfx(float& l, float& r); float noise() { ns_ ^= ns_ << 13; ns_ ^= ns_ >> 17; ns_ ^= ns_ << 5; return (float)(int32_t)ns_ * 4.656612e-10f; }
-    Band band_[2]; int cur_ = 0; struct { bool on = false; const Song* song = nullptr; float bpm = 120, fade = 0; double beat = 0; Cues cues; } next_;
-    std::array<Shot, 14> shots_; int shotAt_ = 0; uint32_t ns_ = 0x2545F491; float lp_[4]{}, open_ = 1, mg_ = 0, brake_ = 1, graze_ = 0, oldRate_ = 1, oldKey_ = 1;
+    Deck deck_[2]; int cur_ = 0; struct { bool on = false; const Track* track = nullptr; Pcm pcm; float bpm = 120, fade = 0; double beat = 0, from = 0; } next_; int root_ = 57; bool major_ = false;
+    std::array<Shot, 14> shots_; int shotAt_ = 0; uint32_t ns_ = 0x2545F491; float lp_[4]{}, open_ = 1, mg_ = 0, brake_ = 1, graze_ = 0, oldRate_ = 1;
 };
 
 } // namespace apo

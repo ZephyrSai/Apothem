@@ -36,7 +36,7 @@ Game::Game(Renderer& r, Sound& s, std::string dir, std::vector<std::string> root
 Game::~Game() { save(); }
 
 #define APO_FIELDS(X) X(fps) X(scale) X(smoothing) X(glow) X(depth) X(backdrop) X(particles) X(hdr) X(trip) X(spin) X(tilt) X(field) X(pulse) X(drift) X(warp) X(shake) X(flash) X(echo) X(split) X(kaleido) \
-    X(flare) X(trail) X(banners) X(demo) X(liveMusic) X(replays) X(stats) X(speed) X(practice) X(contrast) X(music) X(sfx) X(packMusic) X(welcomed)
+    X(flare) X(trail) X(banners) X(demo) X(vary) X(replays) X(stats) X(speed) X(practice) X(contrast) X(music) X(sfx) X(packMusic) X(welcomed)
 
 void Game::save() {
     if (!dirty_) return; dirty_ = false;
@@ -72,27 +72,26 @@ std::string Game::recordKey() const { return levelKey(collection_, level_[collec
 bool Game::packSong(const std::string& id, double at, uint64_t seed) {
     const PackDirector* p = packDir(); if (!p || !set.packMusic) return false; auto t = p->pack->music.find(id); if (t == p->pack->music.end()) return false; std::error_code e; std::filesystem::path f = t->second.file;
     if (!std::filesystem::exists(f, e)) { std::filesystem::path own = std::filesystem::path(dir_) / "Music" / f.filename(); bool found = false; for (const char* x : {".ogg", ".mp3", ".m4a", ".flac", ".wav"}) if (std::filesystem::exists(own.replace_extension(x), e)) { found = true; break; } if (!found) return false; f = own; }
-    auto& g = t->second.segments; if (at < 0) at = g.empty() ? 0 : g[seed % g.size()]; std::string key = "file " + f.string(); if (mode_ == Mode::Demo && key == song_) return true; if (!snd_.song(f.string(), at)) return false; song_ = key; return true;
+    auto& g = t->second.segments; if (at < 0) at = g.empty() ? 0 : g[seed % g.size()]; std::string key = "file " + f.string(); if (mode_ == Mode::Demo && key == song_) return true; if (!snd_.song(f.string(), at)) return false; song_ = key; playing_ = nullptr; songBpm_ = sim_->dir->bpm(*sim_); songAt_ = lead_; songT_ = 0; return true;
 }
 void Game::music(float fade, uint64_t seed) {
     songWait_ = 0; if (!sim_) return; if (const PackDirector* p = packDir()) if (packSong(p->musicId, -1, seed)) return;
-    float bpm = sim_->dir->bpm(*sim_); std::string id = def() ? def()->id : lib.levels[(size_t)simLv_].id, key = id + " " + num(bpm, 1); double now = sim_->musicSeconds(def()) * bpm / 60;
-    if (mode_ == Mode::Demo && key == song_) { songOff_ = songAt_ - now; return; } song_ = key; songOff_ = 0; songBpm_ = bpm; songAt_ = now; snd_.music(id, bpm, now, fade, cues_);
+    float bpm = sim_->dir->bpm(*sim_); std::string id = def() ? def()->id : lib.levels[(size_t)simLv_].id, key = id + " " + num(bpm, 1);
+    if (mode_ == Mode::Demo && key == song_) return; song_ = key; songBpm_ = bpm; songAt_ = lead_; songT_ = 0; playing_ = tune_.track; playFrom_ = from_; snd_.music(playing_, bpm, songAt_, fade, from_);
 }
 
 void Game::build(Mode m, uint64_t seed) {
     const Mode was = sim_ ? mode_ : Mode::Run; mode_ = m; simCol_ = collection_; simLv_ = level_[collection_]; simEx_ = exposure_[collection_]; float dm = exposure(simEx_); std::unique_ptr<Director> d = simCol_ == 0 ? makeLevel(simLv_) : makePackLevel(lib, simLv_); if (!d) { toast("That level could not be opened."); return; }
     if (m == Mode::Watch) { seed = play_.seed; dm = play_.difficulty; }
-    view_.start(def()); bot_.reset(); sim_ = std::make_unique<Sim>(std::move(d), seed, dm, set.practice && m == Mode::Run); sim_->begin(); view_.start(def()); acc_ = 0; playAt_ = 0; lastBits_ = 0; swapBuf_ = 0; flare_ = flareOn_ = 0; ramp_ = 1; bannerT_ = 9; titleT_ = 0; newBest_ = beatBest_ = false; deadT_ = 0; queue_.clear();
+    view_.start(def()); bot_.reset(); sim_ = std::make_unique<Sim>(std::move(d), seed, dm, set.practice && m == Mode::Run); sim_->begin(); view_.start(def()); lead_ = sim_->musicSeconds(def()) * sim_->dir->bpm(*sim_) / 60; acc_ = 0; playAt_ = 0; lastBits_ = 0; swapBuf_ = 0; flare_ = flareOn_ = 0; ramp_ = 1; bannerT_ = 9; titleT_ = 0; newBest_ = beatBest_ = false; deadT_ = 0; queue_.clear();
     unscored_ = set.practice || set.speed > 0 || autoplay; if (m == Mode::Run) { tape_ = {}; tape_.key = recordKey(); tape_.seed = seed; tape_.difficulty = dm; auto i = rec_.find(tape_.key); bestBefore_ = i == rec_.end() ? 0 : i->second.best; }
     if (!sim_->dir->error.empty()) toast("This level's script stopped: " + sim_->dir->error);
     plan(); if (m != Mode::Demo || was != Mode::Demo) { song_.clear(); songWait_ = 0; } if (songWait_ <= 0) music(m != Mode::Demo ? 0.12f : was != Mode::Demo ? 0.9f : 1.2f, seed);
 }
-// When the song changes part. Apothem levels evolve at fixed times, so the whole run is known from the start; Open Hexagon levels are looked at as they go.
-// Every run starts on a different part of the song, already at full strength.
+// Which track, from where, and on which beats the level evolves. Apothem levels evolve at fixed times, so the whole run is known from the start; Open Hexagon levels are looked at as they go.
 void Game::plan() {
-    tune_ = &songFor(def() ? def()->id : lib.levels[(size_t)simLv_].id); const int n = std::max(1, (int)tune_->parts.size()); const bool demo = mode_ == Mode::Demo; const int p = demo ? 0 : (int)(freshSeed() % (uint64_t)n); cues_ = {Cue{0, p, 0}}; said_ = 0; if (demo || !set.liveMusic) return;
-    if (def()) { const double bps = sim_->dir->bpm(*sim_) / 60; for (int i = 1; i < kStages; ++i) cues_.push_back({(double)std::lround(kStageAt[i] * bps), (p + i) % n, i}); }
+    tune_ = tuneFor(def() ? def()->id : lib.levels[(size_t)simLv_].id); const bool demo = mode_ == Mode::Demo; from_ = tune_.starts[demo || !set.vary ? 0 : (size_t)(freshSeed() % tune_.starts.size())]; cues_ = {Cue{}}; said_ = 0; if (demo) return;
+    if (def()) { const double bps = sim_->dir->bpm(*sim_) / 60; for (int i = 1; i < kStages; ++i) cues_.push_back({(double)std::lround(kStageAt[i] * bps), i}); }
 }
 // How many times an Open Hexagon level has evolved, and the seconds to the next one. Levels that hurry count every second step; levels that never change get one every 15 seconds.
 Game::Steps Game::steps() const {
@@ -100,7 +99,7 @@ Game::Steps Game::steps() const {
     if (l.incEnabled || !inc) return {(int)(t / 15), 15 - std::fmod(t, 15.f)}; return {inc, 99};
 }
 void Game::follow(double beat, float bpm) {
-    if (sim_->dead) return; const int n = std::max(1, (int)tune_->parts.size()), p = cues_[0].part, now = levelOf(cues_, beat); const Cue at = cues_.back(); auto make = [&](int lv, double b) { return Cue{b, (p + lv) % n, lv}; }; const Steps q = steps();
+    if (sim_->dead) return; const int now = levelOf(cues_, beat); const Cue at = cues_.back(); auto make = [&](int lv, double b) { return Cue{b, lv}; }; const Steps q = steps();
     if (q.n > now && !(at.lv >= q.n && at.beat <= beat + 1.5)) { std::erase_if(cues_, [&](const Cue& c) { return c.beat > beat; }); cues_.push_back(make(q.n, std::ceil(beat))); return; }
     if (q.left > 7 || q.n < now) return; const double b = std::round(beat + std::max(0.f, q.left) * bpm / 60); if (at.lv <= q.n && at.beat <= beat) { if (b > beat) cues_.push_back(make(q.n + 1, b)); } else if (at.lv == q.n + 1 && b > beat && std::abs(at.beat - b) > 1.01) cues_.back() = make(q.n + 1, b);
 }
@@ -181,7 +180,10 @@ void Game::update(double now) {
     if (last_ < 0) last_ = now; float dt = clampf((float)(now - last_), 0, 0.1f); double from = now - dt; last_ = now; dt_ = dt; t_ += dt; inScreen_ += dt; bannerT_ += dt; titleT_ += dt; toastT_ += dt; if (screen == Screen::Dead) deadT_ += dt;
     slide_ = approach(slide_, (float)level_[collection_], 14, dt); iris_ = std::min(1.f, iris_ + dt / 0.42f); if (saveT_ > 0 && (saveT_ -= dt) <= 0) save();
     if (wait_ > 0 && (wait_ -= dt) <= 0) preview(); if (songWait_ > 0 && (songWait_ -= dt) <= 0) music(1.2f, freshSeed());
-    if (mode_ == Mode::Demo && sim_ && (sim_->seconds() > 100 || (sim_->dead && (deadT_ += dt) > 1.6f))) demo();
+    if (mode_ == Mode::Demo && sim_) {       // Behind the menu the music keeps its own steady time. A new round waits for the next beat and joins it, however soon the last one ended.
+        const double was = songAt_; if (songT_ > 0) songAt_ += (now - songT_) * songBpm_ / 60; songT_ = now;
+        if ((sim_->seconds() > 100 || (sim_->dead && (deadT_ += dt) > 1.6f)) && std::floor(songAt_ - lead_) > std::floor(was - lead_)) demo();
+    }
     const bool frozen = screen == Screen::Paused || (mode_ == Mode::Demo && !set.demo);
     if (sim_ && !frozen) {
         Sim& s = *sim_; const bool run = mode_ == Mode::Run && screen == Screen::Play; if (ramp_ < 1) ramp_ = std::min(1.f, ramp_ + dt / 0.7f);
@@ -208,12 +210,13 @@ void Game::update(double now) {
             if (!s.dir->error.empty() && toastT_ > 6) toast("This level's script stopped: " + s.dir->error);
         }
         if (s.dead && screen == Screen::Play) ended();
-        const bool menu = mode_ == Mode::Demo, waiting = menu && songWait_ > 0; float bpm = s.dir->bpm(s), pr = def() ? rate : rate * s.ls.musicPitch; double beat = s.musicSeconds(def()) * bpm / 60; if (menu) beat += songOff_; if (waiting) songAt_ += dt * songBpm_ / 60; else songAt_ = beat;
-        if (!def() && !menu && set.liveMusic) follow(beat, bpm); const int lv = menu || !set.liveMusic ? def() ? s.stage : steps().n : levelOf(cues_, beat);
+        const bool menu = mode_ == Mode::Demo, waiting = menu && songWait_ > 0; float bpm = s.dir->bpm(s), pr = def() ? rate : rate * s.ls.musicPitch; const double beat = menu ? songAt_ : s.musicSeconds(def()) * bpm / 60;
+        if (!def() && !menu) follow(beat, bpm); const int lv = menu ? def() ? s.stage : steps().n : levelOf(cues_, beat);
         if (!menu && lv > said_ && !s.dead) { static const char* word[] = {"", "OPENING", "WIDER", "BRIGHTER", "BURNING", "CLEAR", "BLINDING", "WIDE OPEN"}; said_ = lv; beep(Sfx::Stage, (float)lv); banner_ = def() ? kStageNames[lv] : "LEVEL " + std::to_string(lv + 1); bannerSub_ = def() ? word[lv] : ""; bannerT_ = 0; }
-        Settings v = set; if (screen == Screen::Menu) v.trip = std::min(v.trip, 0.8f); view_.update(s, v, def(), dt, (float)acc_, {tune_, beat, &cues_, lv}); view_.look.flare = run && set.flare && def() ? flare_ : 0; view_.look.flareOn = flareOn_;
+        Settings v = set; if (screen == Screen::Menu) v.trip = std::min(v.trip, 0.8f); view_.update(s, v, def(), dt, (float)acc_, {playing_, playFrom_, playing_ && set.music > 0.001f ? snd_.curves(playing_) : nullptr, beat, lv}); view_.look.flare = run && set.flare && def() ? flare_ : 0; view_.look.flareOn = flareOn_;
         // The menu plays a slightly closed version, and dips a little more while you flick through levels.
-        snd_.sync(waiting ? kFree : beat, menu ? 1 : pr, set.liveMusic ? std::min(7, 1 + lv) : 7, menu ? (waiting ? 0.70f : 0.90f) : mix(1, 0.62f, flareOn_), s.dead && !menu, cues_);
+        // The sound closes for the last beat before a level evolves, and opens again as it lands.
+        bool near = false; if (!menu) for (const Cue& c : cues_) near |= c.beat > beat && c.beat - beat < 1; snd_.sync(beat, menu ? 1 : pr, menu ? (waiting ? 0.70f : 0.90f) : std::min(mix(1, 0.62f, flareOn_), near ? 0.58f : 1), s.dead && !menu);
     }
     if (screen == Screen::Paused || (mode_ == Mode::Demo && !set.demo)) snd_.stop();
 }
@@ -265,7 +268,7 @@ void Game::drawHud() {
     }
     if (bestBefore_ > 0 && mode_ == Mode::Run) say(Font::Label, 14, M, 108, beatBest_ ? "NEW BEST" : "BEST " + clock(bestBefore_), beatBest_ ? ac : ink(0.6f), 0, 0.6f, true);
     if (mode_ == Mode::Watch) say(Font::Label, 14, W - M, 690, "REPLAY   Space to leave", ink(0.75f), 1, 0.6f); else if (s.practice) say(Font::Label, 14, W - M, 690, "PRACTICE   not scored", ink(0.75f), 1, 0.6f); else if (set.speed) say(Font::Label, 14, W - M, 690, num(set.speedFactor() * 100, 0) + " % SPEED   not scored", ink(0.75f), 1, 0.6f);
-    if (titleT_ < 2.6f && mode_ == Mode::Run) { float a = sat((2.6f - titleT_) * 1.6f); const char* tip = def() ? (def()->mods & Blinks ? "Space jumps to the far side" : titleT_ < 9 && set.flare && rec_[tape_.key].runs < 4 ? "Close calls charge the ring. Hold ↓ to slow time." : def()->line) : ""; say(Font::Display, 40, W / 2, 640, def() ? def()->name : lib.levels[(size_t)simLv_].name, ink(a), 0.5f, 3); if (*tip) say(Font::Label, 16, W / 2, 668, tip, ink(a * 0.75f), 0.5f); }
+    if (titleT_ < 2.6f && mode_ == Mode::Run) { float a = sat((2.6f - titleT_) * 1.6f); const char* tip = def() ? (def()->mods & Blinks ? "Space jumps to the far side" : titleT_ < 9 && set.flare && rec_[tape_.key].runs < 4 ? "Close calls charge the ring. Hold ↓ to slow time." : def()->line) : ""; say(Font::Display, 40, W / 2, 640, def() ? def()->name : lib.levels[(size_t)simLv_].name, ink(a), 0.5f, 3); if (*tip) say(Font::Label, 16, W / 2, 668, tip, ink(a * 0.75f), 0.5f); if (set.music > 0.001f && playing_) say(Font::Label, 13, W / 2, 694, credit(playing_), ink(a * 0.6f), 0.5f); }
     if (set.banners && bannerT_ < 1.5f) {              // slams in, holds, and flies past
         const float t = bannerT_, a = sat(t * 9) * sat((1.5f - t) * 2.6f), z = t < 0.14f ? mix(2.6f, 0.94f, 1 - (1 - t / 0.14f) * (1 - t / 0.14f)) : t < 0.24f ? mix(0.94f, 1, (t - 0.14f) / 0.10f) : t < 1.05f ? 1 + 0.03f * (t - 0.24f) : mix(1.024f, 1.5f, (t - 1.05f) / 0.45f * (t - 1.05f) / 0.45f), y = def() ? 178 : 612;       // Open Hexagon levels write their own words at the top
         say(Font::Display, 132 * z, W / 2, y + 132 * (z - 1) * 0.35f, banner_, mixc(kInk, ac, 0.2f).alpha(a), 0.5f, 2); if (!bannerSub_.empty()) say(Font::Display, 34, W / 2, y + 44, bannerSub_, ac.alpha(a * sat((t - 0.05f) * 6)), 0.5f, 11 + 26 * std::exp(-t * 11)); }
@@ -309,6 +312,7 @@ void Game::drawMenu() {
     float in = 1 - std::exp(-titleT_ * 11), a = sat(in), dx = (1 - in) * 18; char cnt[24]; std::snprintf(cnt, sizeof cnt, "%d / %d", lv + 1, levels()); r_.text(Font::Label, 15, L, 232, cnt, ink(0.55f), 0, 1, true);
     fit(Font::Display, 108, L - 3 + dx, 326, name, ink(a), std::min(W * 0.52f, 620.f), 0, 1.5f);
     float y = 360; if (own) y += 24.f * wrap(Font::Label, 18, L, y, 440, 24, kLevels[(size_t)lv].line, ink(0.8f * a), 2); else { y += 22.f * wrap(Font::Label, 16, L, y, 460, 22, pl->desc, ink(0.8f * a), 3); const Pack& pk = lib.packs[(size_t)pl->pack]; r_.text(Font::Label, 13, L, y + 2, "by " + pl->author + ", " + pk.name + " pack", ink(0.5f * a)); y += 22; }
+    r_.text(Font::Label, 13, L, y + 2, credit(tuneFor(own ? std::string(kLevels[(size_t)lv].id) : pl->id).track), ink(0.5f * a)); y += 22;
     y = std::max(y + 14, 418.f); auto it = rec_.find(recordKey()); Record rc = it == rec_.end() ? Record{} : it->second;
     float sx = L; auto stat = [&](const char* n, const std::string& v) { r_.text(Font::Label, 12, sx, y, n, ink(0.5f), 0, 1); sx += std::max(76.f, r_.text(Font::Display, 34, sx, y + 34, v, kInk, 0, 0.5f, true) - sx + 34); };
     stat("BEST", rc.best > 0 ? clock(rc.best) : "0.00"); if (own) stat("REACHED", rc.runs ? kStageNames[std::clamp(rc.stage, 0, 7)] : "none"); stat("RUNS", std::to_string(rc.runs));
@@ -329,7 +333,7 @@ void Game::drawWelcome() {
 
 // ---------------------------------------------------------------- settings
 void Game::preset(Settings& s, int w) {
-    Settings d; auto keep = s; s = d; s.welcomed = keep.welcomed; s.music = keep.music; s.sfx = keep.sfx; s.packMusic = keep.packMusic; s.speed = keep.speed; s.practice = keep.practice; s.contrast = keep.contrast; s.flare = keep.flare; s.banners = keep.banners; s.liveMusic = keep.liveMusic; s.replays = keep.replays; s.stats = keep.stats;
+    Settings d; auto keep = s; s = d; s.welcomed = keep.welcomed; s.music = keep.music; s.sfx = keep.sfx; s.packMusic = keep.packMusic; s.speed = keep.speed; s.practice = keep.practice; s.contrast = keep.contrast; s.flare = keep.flare; s.banners = keep.banners; s.vary = keep.vary; s.replays = keep.replays; s.stats = keep.stats;
     if (w == 0) { s.fps = 2; s.scale = 1; s.glow = false; s.backdrop = 1; s.particles = false; s.demo = false; s.warp = false; }
     if (w == 2) { s.trip = 1; s.echo = s.split = true; s.hdr = true; }
     if (w == 3) { s.trip = 0.2f; s.flash = s.shake = s.tilt = s.field = s.warp = s.pulse = false; s.backdrop = 1; }
@@ -344,18 +348,23 @@ void Game::buildSections() {
     using S = Settings; auto onoff = [](const char* n, const char* h, bool S::*m) { return Row{n, h, [m](const S& s) { return std::string(s.*m ? "On" : "Off"); }, [m](S& s, int) { s.*m = !(s.*m); }, nullptr}; };
     auto pick = [](const char* n, const char* h, int S::*m, std::vector<const char*> v) { int c = (int)v.size(); return Row{n, h, [m, v](const S& s) { return std::string(v[(size_t)(s.*m)]); }, [m, c](S& s, int d) { s.*m = mod(s.*m + (d ? d : 1), c); }, nullptr}; };
     auto slide = [](const char* n, const char* h, float S::*m) { return Row{n, h, [m](const S& s) { return num(s.*m * 100, 0) + " %"; }, [m](S& s, int d) { int v = (int)std::lround(s.*m * 10) + d; if (!d) v = v >= 10 ? 0 : v + 1; s.*m = std::clamp(v, 0, 10) / 10.f; }, [m](const S& s) { return s.*m; }}; };
-    sections_ = {
+    auto artist = [this](const char* n, const char* by, const char* url, const char* at) {
+        std::string list; for (const Track& t : allTracks()) if (t.by == by) list += (list.empty() ? "" : ", ") + t.title; notes_.push_back(list + ". CC BY 4.0, cut to loops.");
+        return Row{n, notes_.back().c_str(), [at](const S&) { return std::string(at); }, [this, url](S&, int d) { if (!d) request = url; }, nullptr};
+    };
+    notes_.clear(); sections_ = {
         {"GRAPHICS", {{"Preset", "Sets everything on this page and the next in one go. Lean uses the least power.", [this](const S&) { static const char* n[] = {"Lean", "Balanced", "Spectacle", "Still", "Your own"}; return std::string(n[presetOf()]); }, [this](S& s, int d) { int p = presetOf(); preset(s, p == 4 ? 1 : mod(p + (d ? d : 1), 4)); }, nullptr},
             pick("Frame rate", "The most frames drawn each second while playing. Menus always use 60.", &S::fps, {"As fast as the screen", "Up to 120", "Up to 60"}), pick("Resolution", "Lower values draw fewer pixels and scale them up.", &S::scale, {"Full", "Three quarters", "Half"}),
             onoff("Edge smoothing", "Smooths jagged edges. Uses no extra memory on Apple chips.", &S::smoothing), onoff("Glow", "Soft light around walls, sparks and the player.", &S::glow), onoff("Depth", "Raised walls here, stacked layers in Open Hexagon levels.", &S::depth),
             pick("Background", "Living adds bending light and beat rings. This is the heaviest effect.", &S::backdrop, {"Black", "Plain", "Living"}), onoff("Particles", "Sparks on close calls, new stops and the end of a run.", &S::particles), onoff("HDR highlights", "Brighter wall edges on displays that support it.", &S::hdr)}},
         {"TRIP", {slide("Strength", "Scales every effect on this page together. At 0 the room holds still.", &S::trip), onoff("Spinning room", "The whole room turns.", &S::spin), onoff("Circling camera", "The view leans over and circles the room. Leans further as a level evolves.", &S::tilt), onoff("Bending field", "The floor and walls sink into tunnels, swell into domes and ripple on the beat.", &S::field), onoff("Move to the music", "Drums, bass and melody drive the light, the walls and the camera.", &S::pulse), onoff("Colour changes", "New colours each time a level evolves.", &S::drift), onoff("Ripple", "The background bends like water.", &S::warp), onoff("Shake", "Jolts when a level evolves and at the end of a run.", &S::shake), onoff("Flashes", "Bright flashes on the beat and when a level evolves. Turn off if flashing light affects you.", &S::flash),
             onoff("Light trails", "", &S::echo), onoff("Colour split", "", &S::split), onoff("Kaleidoscope", "", &S::kaleido)}},
-        {"EXTRAS", {onoff("Slow time", "Passing close to a wall charges a ring. Hold ↓ to spend it. Apothem levels only.", &S::flare), onoff("Player trail", "A streak of light behind the player.", &S::trail), onoff("Call-outs", "Names each evolution as it lands.", &S::banners), onoff("Live menu", "Plays the chosen level behind the menu. Off saves power.", &S::demo), onoff("Evolving music", "The song builds, drops and climbs a key each time the level evolves.", &S::liveMusic), onoff("Replays", "Keeps your last run and your best run on each level. About 2 KB each.", &S::replays), onoff("Performance readout", "Shows frame rate, graphics time and memory in the corner.", &S::stats),
+        {"EXTRAS", {onoff("Slow time", "Passing close to a wall charges a ring. Hold ↓ to spend it. Apothem levels only.", &S::flare), onoff("Player trail", "A streak of light behind the player.", &S::trail), onoff("Call-outs", "Names each evolution as it lands.", &S::banners), onoff("Live menu", "Plays the chosen level behind the menu. Off saves power.", &S::demo), onoff("Vary the start", "Each run starts at a different place in the track.", &S::vary), onoff("Replays", "Keeps your last run and your best run on each level. About 2 KB each.", &S::replays), onoff("Performance readout", "Shows frame rate, graphics time and memory in the corner.", &S::stats),
             {"Open Hexagon packs", "Put your own packs, with their music, in this folder and reopen the game.", [](const S&) { return std::string("Show folder"); }, [this](S&, int) { request = "packs"; }, nullptr}}},
         {"ASSIST", {pick("Game speed", "Slower runs are not scored.", &S::speed, {"100 %", "90 %", "80 %", "70 %", "60 %"}), onoff("Practice", "Walls pass through you. Runs are not scored.", &S::practice), onoff("High contrast", "White walls on black, with a yellow player.", &S::contrast)}},
-        {"SOUND", {slide("Music", "Every level has its own song, played live by the game.", &S::music), slide("Effects", "Clicks, close calls and cues.", &S::sfx), onoff("Original music", "Open Hexagon levels use their original songs when you have the files.", &S::packMusic),
-            {"Your own copies", "Put Open Hexagon's .ogg music files in this folder. They play from then on.", [](const S&) { return std::string("Show folder"); }, [this](S&, int) { request = "music"; }, nullptr}}},
+        {"SOUND", {slide("Music", "By Eric Skiff and Shane Ivers. Credits are below.", &S::music), slide("Effects", "Clicks, close calls and cues.", &S::sfx), onoff("Original music", "Open Hexagon levels use their original songs when you have the files.", &S::packMusic),
+            {"Your own copies", "Put Open Hexagon's .ogg music files in this folder. They play from then on.", [](const S&) { return std::string("Show folder"); }, [this](S&, int) { request = "music"; }, nullptr},
+            artist("Music by Eric Skiff", "Eric Skiff", "https://ericskiff.com/music/", "ericskiff.com"), artist("Music by Shane Ivers", "Shane Ivers", "https://www.silvermansound.com/", "silvermansound.com")}},
     };
     shown_ = set;
 }

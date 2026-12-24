@@ -11,7 +11,8 @@ static Col turnHue(Col c, float turns) {
 
 // How the field stands at each evolution: lean, bend (+ tunnel, - dome), wind-up, wall height, colour turn, and which way the camera circles.
 static constexpr int kPoses = 8;
-static const float kPose[kPoses][6] = {{0.30f, 0.06f, 0, 1.0f, 0, 1}, {0.46f, 0.20f, 0.10f, 1.3f, 0.09f, -1}, {0.38f, -0.16f, -0.16f, 1.5f, -0.12f, 1}, {0.58f, 0.32f, 0.20f, 1.8f, 0.24f, -1}, {0.50f, -0.20f, -0.24f, 2.0f, 0.46f, 1}, {0.64f, 0.40f, 0.28f, 2.3f, -0.26f, -1}, {0.56f, -0.22f, -0.30f, 2.5f, 0.36f, 1}, {0.70f, 0.46f, 0.34f, 2.8f, 0.58f, -1}};
+// A level begins almost flat, so it can be read at once, and bends further with every evolution.
+static const float kPose[kPoses][6] = {{0.07f, 0, 0, 1.0f, 0, 1}, {0.17f, 0.07f, 0.03f, 1.15f, 0.09f, -1}, {0.25f, -0.08f, -0.06f, 1.3f, -0.12f, 1}, {0.35f, 0.18f, 0.12f, 1.55f, 0.24f, -1}, {0.42f, -0.16f, -0.17f, 1.8f, 0.46f, 1}, {0.53f, 0.31f, 0.23f, 2.1f, -0.26f, -1}, {0.58f, -0.22f, -0.29f, 2.4f, 0.36f, 1}, {0.68f, 0.44f, 0.34f, 2.8f, 0.58f, -1}};
 
 void View::start(const LevelDef* d) {
     look = {}; sparks.clear(); trail.clear(); init_ = false; dead_ = 0; wave_ = 9; shake_ = 0; lv_ = 0; whirl_ = push_ = 0; std::copy(kPose[0], kPose[0] + 6, pose_); az_ = kPi / 2 + (d ? rng_.range(-0.8f, 0.8f) : 0);
@@ -42,12 +43,12 @@ void View::update(const Sim& s, const Settings& set, const LevelDef* def, float 
     float r = mix(s.lastRotation, s.rotation, frac); if (!init_) { lastRot_ = r; init_ = true; }
     if (set.spin) rot_ = wrapTau(rot_ - rad(r - lastRot_) * tm); lastRot_ = r;
 
-    const bool calm = set.contrast; if (tune.song) pulse_.read(*tune.song, tune.beat, *tune.cues); const float hear = tune.song && set.pulse && !s.dead && !calm ? 1 : 0; k.kick = pulse_.kick * hear; k.snare = pulse_.snare * hear; k.bass = pulse_.bass * hear; k.leadAmt = pulse_.lead * hear; k.leadAt = (float)pulse_.note; k.light = set.flash ? 1 : 0.25f;
+    const bool calm = set.contrast; pulse_.read(tune); const float hear = set.pulse && !s.dead && !calm ? 1 : 0; k.kick = pulse_.kick * hear; k.snare = pulse_.snare * hear; k.bass = pulse_.bass * hear; k.leadAmt = pulse_.lead * hear; k.leadAt = (float)pulse_.note; k.light = set.flash ? 1 : 0.25f;
     const int lv = std::max(0, tune.lv); if (lv > lv_ && !s.dead) evolve(set); lv_ = lv; const float* to = kPose[lv < kPoses ? lv : 4 + lv % 4]; for (int i = 0; i < 6; ++i) pose_[i] = approach(pose_[i], to[i], i == 4 ? 9 : 3.2f, dt);
     // The camera circles the field in time with the music, leans harder as the level evolves, and never sits still.
-    const float lean = set.tilt && !calm ? std::min(1.15f, tm) : 0, live = set.field && !calm ? std::min(1.2f, tm) : 0, way = pose_[5]; const double turn = tune.beat * 2 * M_PI; whirl_ = std::max(0.f, whirl_ - dt / 0.9f); push_ = approach(push_, 0, 3.4f, dt); const float w = whirl_ * whirl_; auto sway = [&](double q, double o = 0) { return (float)std::sin(turn / q + o); };
+    const float lean = set.tilt && !calm ? std::min(1.15f, tm) : 0, live = set.field && !calm ? std::min(1.2f, tm) : 0, way = pose_[5]; const double turn = tune.beat * 2 * M_PI; whirl_ = std::max(0.f, whirl_ - dt / 0.9f); push_ = approach(push_, 0, 3.4f, dt); const float w = whirl_ * whirl_, grow = std::min(1.f, 0.12f + 0.18f * lv); auto sway = [&](double q, double o = 0) { return (float)std::sin(turn / q + o); };
     az_ += dt * way * (0.20f + 0.05f * std::min(7, lv) + 5.2f * w + 0.35f * k.kick); if (set.spin && !s.dead) rot_ = wrapTau(rot_ + dt * way * tm * (w * (def || s.ls.fastSpin <= 0 ? 5.5f : 1.f) + 0.32f * k.kick)); k.rot = rot_;
-    k.pitch = lean * (pose_[0] + 0.07f * sway(16) + 0.05f * sway(6, 1) + 0.16f * push_); k.az = az_; k.bowl = live * (pose_[1] + 0.07f * sway(32) + 0.05f * k.bass); k.twist = live * (pose_[2] + 0.10f) * sway(32); k.ripple = live * (5 + 2.5f * std::min(4, lv) + 24 * k.kick); k.phase = (float)std::fmod(turn / 2, 2 * M_PI); k.lift = calm ? 1 : mix(1, pose_[3] * (1 + 0.45f * k.bass), std::min(1.f, tm)); k.punch = 1 + std::min(1.f, tm) * (0.12f * k.kick + 0.05f * k.snare);
+    k.pitch = lean * (pose_[0] + grow * (0.07f * sway(16) + 0.05f * sway(6, 1)) + 0.16f * push_); k.az = az_; k.bowl = live * (pose_[1] + grow * (0.07f * sway(32) + 0.05f * k.bass)); k.twist = live * (pose_[2] + 0.10f * grow) * sway(32); k.ripple = live * grow * (5 + 2.5f * std::min(4, lv) + 24 * k.kick); k.phase = (float)std::fmod(turn / 2, 2 * M_PI); k.lift = calm ? 1 : mix(1, pose_[3] * (1 + 0.45f * k.bass), std::min(1.f, tm)); k.punch = 1 + std::min(1.f, tm) * (0.20f * k.kick + 0.05f * k.snare);
 
     if (s.dead) dead_ += dt;
     k.gone = s.dead ? smooth(dead_ / 0.7f) : 0;
@@ -63,12 +64,12 @@ void View::update(const Sim& s, const Settings& set, const LevelDef* def, float 
         if (s.ls.sides != sides_) { k.sidesA = (float)sides_; k.sidesB = (float)s.ls.sides; k.morph = 0; sides_ = s.ls.sides; }
         k.morph = std::min(1.f, k.morph + dt / 0.38f);
         k.iris = approach(k.iris, (stage + 1) / 8.f, 3.5f, dt);
-        k.zoom = (1 + (0.055f * k.kick + 0.02f * k.snare + 0.16f * push_) * trip) * (1 + 0.16f * ease);
+        k.zoom = (1 + (0.15f * k.kick + 0.02f * k.snare + 0.16f * push_) * trip) * (1 + 0.16f * ease);
     } else {
         const auto& p = static_cast<const PackDirector&>(*s.dir); k.style = &p.style; Col m = p.style.mainCol(); float lum = std::max({m.r, m.g, m.b}); if (lum < 0.55f) m = mixc(m, {1, 1, 1, 1}, 0.9f - lum); m.a = 1; k.accent = m; k.wall = m; k.hot = {1, 1, 1, 1}; k.deep = p.style.bg(0).scaled(0.5f); k.mid = p.style.bg(1);
         // The style says how deep the scene should look; the camera leans by that much and swings around it.
-        const float deep = set.depth ? p.style.skew * std::max(0.f, s.pulse3D) * std::max(0.35f, trip) / 0.7f : 0; if (lean > 0) { k.pitch = clampf(std::max(std::acos(1 / (1 + deep)) + 0.12f * push_, k.pitch * 0.8f), 0, 0.86f); k.az = kPi / 2 + std::sin(az_ * 0.9f - kPi / 2 * 0.9f) * 1.25f; } k.bowl *= 0.8f; k.twist *= 0.6f; k.sidesA = k.sidesB = (float)std::max(3, s.ls.sides); k.morph = 1;
-        k.zoom = (set.pulse ? s.ls.pulseMin / std::max(1.f, s.pulse) : 1) * (1 + (0.035f * k.kick + 0.14f * push_) * trip) * (1 + 0.10f * ease); k.beat = (float)tune.beat;
+        const float deep = set.depth ? p.style.skew * std::max(0.f, s.pulse3D) * std::max(0.35f, trip) / 0.7f : 0; if (lean > 0) { k.pitch = clampf(std::max(std::acos(1 / (1 + deep * std::min(1.f, 0.35f + 0.17f * lv))) + 0.12f * push_, k.pitch * 0.8f), 0, 0.86f); k.az = kPi / 2 + std::sin(az_ * 0.9f - kPi / 2 * 0.9f) * 1.25f; } k.bowl *= 0.8f; k.twist *= 0.6f; k.sidesA = k.sidesB = (float)std::max(3, s.ls.sides); k.morph = 1;
+        k.zoom = (set.pulse ? s.ls.pulseMin / std::max(1.f, s.pulse) : 1) * (1 + (0.12f * k.kick + 0.14f * push_) * trip) * (1 + 0.10f * ease); k.beat = (float)tune.beat;
         if (s.ls.cameraShake > 0) shake_ = std::max(shake_, s.ls.cameraShake * 0.6f); k.dark = 0; k.iris = 1;
     }
     wave_ += dt; k.wave = wave_ * 1500; k.waveAmt = wave_ < 1 ? (1 - wave_) : 0; k.burst = set.flash && !calm ? 0.85f * std::exp(-wave_ * 5) : 0;

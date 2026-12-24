@@ -1,7 +1,40 @@
 APOTHEM, BROWSER VERSION - NOTICES
 
-Apothem is an original game. Its levels, art, music, sound effects and code were made for it.
+Apothem is an original game. Its levels, art, sound effects and code were made for it.
+The music is by the artists credited below.
 It is not connected with, or endorsed by, the makers of any game named below.
+
+MUSIC
+
+The tracks are used under the Creative Commons Attribution 4.0 licence (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+Changes made for this game: each track was cut to a loop, its loudness was evened out, and it was
+saved again as MP3. While playing, the game changes the speed slightly to match each level's tempo.
+The artists have not endorsed this game.
+
+Music: Eric Skiff - Resistor Anthems - Available at http://EricSkiff.com/music
+  Eric Skiff - A Night Of Dizzy Spells - Resistor Anthems
+  Eric Skiff - Underclocked (underunderclocked mix) - Resistor Anthems
+  Eric Skiff - Chibi Ninja - Resistor Anthems
+  Eric Skiff - We're the Resistors - Resistor Anthems
+  Eric Skiff - Ascending - Resistor Anthems
+  Eric Skiff - Arpanauts - Resistor Anthems
+  Eric Skiff - HHavok-main - Resistor Anthems
+  Eric Skiff - Digital Native - Resistor Anthems
+  Eric Skiff - Behind the waterfall lies the beginning - Resistor Anthems
+  Eric Skiff - There's a Power Here - Resistor Anthems
+
+Music by Shane Ivers - https://www.silvermansound.com
+  80s Motivational Chiptune by Shane Ivers - https://www.silvermansound.com/free-music/80s-motivational-chiptune
+  Broke by Shane Ivers - https://www.silvermansound.com/free-music/broke
+  ChipStep by Shane Ivers - https://www.silvermansound.com/free-music/chipstep
+  Mercury by Shane Ivers - https://www.silvermansound.com/free-music/mercury
+  Pulsar by Shane Ivers - https://www.silvermansound.com/free-music/pulsar
+  Robotertanz by Shane Ivers - https://www.silvermansound.com/free-music/robotertanz
+  Seismic by Shane Ivers - https://www.silvermansound.com/free-music/seismic
+  Slam by Shane Ivers - https://www.silvermansound.com/free-music/slam
+  Xenon Sentry by Shane Ivers - https://www.silvermansound.com/free-music/xenon-sentry
+
 
 OPEN HEXAGON LEVEL PACKS
 
@@ -17,7 +50,7 @@ Open Hexagon 2.1, and its rules for movement, timing and difficulty follow that 
 source, so the parts named "sim" and "pack" may count as derived from it. Those parts are used
 under the same licence. They were changed: they were rewritten for Apothem in December 2026.
 
-Open Hexagon's music, sounds, fonts and shaders are not included. Apothem writes its own music
-for these levels.
+Open Hexagon's music, sounds, fonts and shaders are not included. Apothem plays the
+tracks listed above on these levels.
 
 No other libraries are used.

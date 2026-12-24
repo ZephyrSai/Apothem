@@ -36,7 +36,7 @@ static GameView* gView; static NSWindow* gWindow;
     if (!_r) { NSAlert* a = [NSAlert new]; a.messageText = @"Apothem could not start its graphics."; a.informativeText = @"The app may be damaged. Try copying it again."; [a runModal]; exit(1); }
     self.wantsLayer = YES; self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawNever;
     NSString* base = gArgs.data.empty() ? [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"Apothem"] : @(gArgs.data.c_str());
-    if (gArgs.silent) _snd = std::make_unique<Sound>(); else { auto o = AudioOut::make(); _out = o.get(); _snd = std::move(o); }
+    if (gArgs.silent) _snd = std::make_unique<Sound>(); else { auto o = AudioOut::make([NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"music"].UTF8String); _out = o.get(); _snd = std::move(o); }
     _r->configure((int)(f.size.width), (int)(f.size.height), false, Settings{});
     _game = std::make_unique<Game>(*_r, *_snd, base.UTF8String, std::vector<std::string>{[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Packs"].UTF8String, [base stringByAppendingPathComponent:@"Packs"].UTF8String});
     malloc_zone_pressure_relief(nullptr, 0);      // hand back what reading the packs used
@@ -68,7 +68,7 @@ static GameView* gView; static NSWindow* gWindow;
     double now = CACurrentMediaTime(); double tgt = u.targetTimestamp; if (_target > 0 && _gaps.size() < 200000 && _until > 0) _gaps.push_back((float)(tgt - _target)); _target = tgt; _called = now; if (_began == 0) _began = now;
     [self pad:now]; _game->update(tgt);
     if (_game->settingsChanged) { _game->settingsChanged = false; [self resize]; }
-    if (!_game->request.empty()) { NSString* folder = _game->request == "music" ? @"Music" : @"Packs"; _game->request.clear(); [self showFolder:folder]; }
+    if (!_game->request.empty()) { const std::string ask = std::exchange(_game->request, {}); if (ask.starts_with("https://")) [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@(ask.c_str())]]; else [self showFolder:ask == "music" ? @"Music" : @"Packs"]; }
     if (_out) _out->tick();
     int want = _game->wantedFps(), top = (int)(self.window.screen.maximumFramesPerSecond ?: 60); want = want == 0 ? top : std::min(want, top); if (want != _fps) { _fps = want; link.preferredFrameRateRange = CAFrameRateRangeMake((float)std::min(want, 30), (float)want, (float)want); }
     _game->draw(); _r->draw((__bridge void*)u.drawable, nullptr);
@@ -88,7 +88,7 @@ static GameView* gView; static NSWindow* gWindow;
 
 // ---------------------------------------------------------------- input
 - (double)when:(NSEvent*)e { return e.timestamp + (_target - _called); }          // from the event's clock to the frame's
-- (int)map:(unsigned short)c { switch (c) { case 123: case 0: case 38: return (int)Key::Left; case 124: case 2: case 37: return (int)Key::Right; case 126: case 13: return (int)Key::Up; case 125: case 1: return (int)Key::Down; case 49: return (int)Key::Act; case 36: case 76: return (int)Key::Enter; case 53: return (int)Key::Back; case 48: return (int)Key::Tab; case 15: return (int)Key::Replay; case 43: return (int)Key::Options; default: return -1; } }
+- (int)map:(unsigned short)c { switch (c) { case 123: case 0: case 38: return (int)Key::Left; case 124: case 2: case 37: return (int)Key::Right; case 126: case 13: return (int)Key::Up; case 125: case 1: return (int)Key::Down; case 49: return (int)Key::Act; case 36: case 76: return (int)Key::Enter; case 53: case 12: case 51: return (int)Key::Back; case 48: return (int)Key::Tab; case 15: return (int)Key::Replay; case 43: return (int)Key::Options; default: return -1; } }
 - (void)keyDown:(NSEvent*)e {
     if (e.keyCode == 3 && !e.isARepeat && _game->screen != Screen::Play) { [self.window toggleFullScreen:nil]; return; } int k = [self map:e.keyCode]; if (k < 0) return;
     if (e.isARepeat && (_game->screen == Screen::Play || k > (int)Key::Down)) return; [NSCursor setHiddenUntilMouseMoves:YES]; _game->key((Key)k, true, [self when:e]);

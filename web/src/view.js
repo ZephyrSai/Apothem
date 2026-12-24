@@ -1,7 +1,7 @@
 // Apothem for the browser - camera, colours and sparks. Mirrors src/view.cpp.
 import { PI, TAU, sat, clamp, mix, smooth, rad, wrapTau, approach, hue, hexc, mixc, Rng } from './core.js';
 import { Mod } from './levels.js';
-import { Pulse } from './songs.js';
+import { Pulse } from './tracks.js';
 
 export const polar = (a, r) => [Math.cos(a) * r, Math.sin(a) * r], alpha = (c, a) => [c[0], c[1], c[2], a], scaled = (c, k) => [c[0] * k, c[1] * k, c[2] * k, c[3]], WHITE = [1, 1, 1, 1];
 function turnHue(c, turns) {
@@ -9,7 +9,8 @@ function turnHue(c, turns) {
     const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4, p = hue(h / 6 + turns); return [mn + p[0] * d, mn + p[1] * d, mn + p[2] * d, c[3]];
 }
 // How the field stands at each evolution: lean, bend (+ tunnel, - dome), wind-up, wall height, colour turn, and which way the camera circles.
-const POSE = [[0.30, 0.06, 0.00, 1.0, 0, 1], [0.46, 0.20, 0.10, 1.3, 0.09, -1], [0.38, -0.16, -0.16, 1.5, -0.12, 1], [0.58, 0.32, 0.20, 1.8, 0.24, -1], [0.50, -0.20, -0.24, 2.0, 0.46, 1], [0.64, 0.40, 0.28, 2.3, -0.26, -1], [0.56, -0.22, -0.30, 2.5, 0.36, 1], [0.70, 0.46, 0.34, 2.8, 0.58, -1]];
+// A level begins almost flat, so it can be read at once, and bends further with every evolution.
+const POSE = [[0.07, 0.00, 0.00, 1.0, 0, 1], [0.17, 0.07, 0.03, 1.15, 0.09, -1], [0.25, -0.08, -0.06, 1.3, -0.12, 1], [0.35, 0.18, 0.12, 1.55, 0.24, -1], [0.42, -0.16, -0.17, 1.8, 0.46, 1], [0.53, 0.31, 0.23, 2.1, -0.26, -1], [0.58, -0.22, -0.29, 2.4, 0.36, 1], [0.68, 0.44, 0.34, 2.8, 0.58, -1]];
 const newLook = () => ({ pitch: 0, az: PI / 2, bowl: 0, twist: 0, ripple: 0, phase: 0, snare: 0, bass: 0, leadAt: 0, leadAmt: 0, burst: 0, light: 1, lift: 1, punch: 1,  deep: WHITE, mid: WHITE, wall: WHITE, accent: WHITE, hot: WHITE, rot: 0, zoom: 1, time: 0, beat: 0, kick: 0, trip: 0.7, beatGap: 200, sidesA: 6, sidesB: 6, morph: 1, wave: 0, waveAmt: 0, gone: 0, iris: 0.2, shakeX: 0, shakeY: 0, flare: 0, flareOn: 0, dark: 0, blinkReady: 0, frac: 1, style: null, sparks: null, trail: null });
 
 export class View {
@@ -27,24 +28,24 @@ export class View {
     update(s, set, def, dt, frac, tune) {
         const k = this.look, trip = set.trip, t = this.t += dt, tm = Math.min(1.4, trip / 0.7); k.time = t; k.trip = trip; k.frac = s.dead ? 1 : frac; k.sparks = this.sparks; k.trail = this.trail;
         const r = mix(s.lastRotation, s.rotation, frac); if (!this.init) { this.lastRot = r; this.init = true; } if (set.spin) this.rot = wrapTau(this.rot - rad(r - this.lastRot) * tm); this.lastRot = r;
-        const calm = set.contrast, song = tune && tune.song, P = this.pulse; if (song) P.read(song, tune.beat, tune.cues); const hear = song && set.pulse && !s.dead && !calm ? 1 : 0; k.kick = P.kick * hear; k.snare = P.snare * hear; k.bass = P.bass * hear; k.leadAmt = P.lead * hear;
+        const calm = set.contrast, P = this.pulse; if (tune) P.read(tune.curves, tune.play, tune.beat); const hear = tune && set.pulse && !s.dead && !calm ? 1 : 0; k.kick = P.kick * hear; k.snare = P.snare * hear; k.bass = P.bass * hear; k.leadAmt = P.lead * hear;
         const lv = Math.max(0, tune ? tune.lv : 0); if (lv > this.lv && !s.dead) this.evolve(set); this.lv = lv; const N = POSE.length, to = POSE[lv < N ? lv : 4 + lv % 4], ps = this.pose; for (let i = 0; i < 6; ++i) ps[i] = approach(ps[i], to[i], i === 4 ? 9 : 3.2, dt);
         // The camera circles the field in time with the music, leans harder as the level evolves, and never sits still.
-        const lean = set.tilt && !calm ? Math.min(1.15, tm) : 0, b = tune ? tune.beat : t * 2, turn = b * TAU, live = set.field && !calm ? Math.min(1.2, tm) : 0, way = ps[5]; this.whirl = Math.max(0, this.whirl - dt / 0.9); this.push = approach(this.push, 0, 3.4, dt); const w = this.whirl * this.whirl;
+        const lean = set.tilt && !calm ? Math.min(1.15, tm) : 0, b = tune ? tune.beat : t * 2, turn = b * TAU, live = set.field && !calm ? Math.min(1.2, tm) : 0, way = ps[5]; this.whirl = Math.max(0, this.whirl - dt / 0.9); this.push = approach(this.push, 0, 3.4, dt); const w = this.whirl * this.whirl, grow = Math.min(1, 0.12 + 0.18 * lv);
         this.az += dt * way * (0.20 + 0.05 * Math.min(7, lv) + 5.2 * w + 0.35 * k.kick); if (set.spin && !s.dead) this.rot = wrapTau(this.rot + dt * way * tm * (w * (def || !s.ls.fastSpin ? 5.5 : 1) + 0.32 * k.kick)); k.rot = this.rot;
-        k.pitch = lean * (ps[0] + 0.07 * Math.sin(turn / 16) + 0.05 * Math.sin(turn / 6 + 1) + 0.16 * this.push); k.az = this.az; k.bowl = live * (ps[1] + 0.07 * Math.sin(turn / 32) + 0.05 * k.bass); k.twist = live * (ps[2] + 0.10) * Math.sin(turn / 32); k.ripple = live * (5 + 5 * Math.min(4, lv) * 0.5 + 24 * k.kick); k.phase = turn / 2 % TAU; k.lift = calm ? 1 : mix(1, ps[3] * (1 + 0.45 * k.bass), Math.min(1, tm)); k.punch = 1 + Math.min(1, tm) * (0.12 * k.kick + 0.05 * k.snare); k.leadAt = P.note; k.light = set.flash ? 1 : 0.25;
+        k.pitch = lean * (ps[0] + grow * (0.07 * Math.sin(turn / 16) + 0.05 * Math.sin(turn / 6 + 1)) + 0.16 * this.push); k.az = this.az; k.bowl = live * (ps[1] + grow * (0.07 * Math.sin(turn / 32) + 0.05 * k.bass)); k.twist = live * (ps[2] + 0.10 * grow) * Math.sin(turn / 32); k.ripple = live * grow * (5 + 2.5 * Math.min(4, lv) + 24 * k.kick); k.phase = turn / 2 % TAU; k.lift = calm ? 1 : mix(1, ps[3] * (1 + 0.45 * k.bass), Math.min(1, tm)); k.punch = 1 + Math.min(1, tm) * (0.20 * k.kick + 0.05 * k.snare); k.leadAt = P.note; k.light = set.flash ? 1 : 0.25;
         if (s.dead) this.dead += dt; k.gone = s.dead ? smooth(this.dead / 0.7) : 0; const ease = s.dead ? smooth(this.dead / 1.4) : 0, stage = s.stage;
         if (def) {
             const d = def, bpm = s.dir.bpm(s); k.beat = s.seconds() * bpm / 60; k.beatGap = d.vel * 60 / bpm; k.style = null;
             const h = set.drift ? (d.pal.drift * t * 0.010 + (d.pal.drift > 0 ? ps[4] : 0)) * tm : 0, odd = d.pal.drift === 0 && set.drift && lv & 1; k.deep = turnHue(hexc(d.pal.deep), h); k.mid = scaled(turnHue(hexc(d.pal.mid), h), 1 + 0.06 * stage); k.wall = turnHue(hexc(d.pal.wall), h); k.accent = turnHue(hexc(d.pal.accent), h * 0.7); if (odd) { const c = k.wall; k.wall = k.accent; k.accent = c; } k.hot = mixc(k.wall, WHITE, 0.72); k.dark = d.mods & Mod.Dark ? 1 : 0;
             if (set.contrast) { k.deep = [0, 0, 0, 1]; k.mid = [0.09, 0.09, 0.10, 1]; k.wall = WHITE; k.accent = [1, 0.84, 0.1, 1]; k.hot = WHITE; k.dark *= 0.6; }
             if (s.ls.sides !== this.sides) { k.sidesA = this.sides; k.sidesB = s.ls.sides; k.morph = 0; this.sides = s.ls.sides; } k.morph = Math.min(1, k.morph + dt / 0.38); k.iris = approach(k.iris, (stage + 1) / 8, 3.5, dt);
-            k.zoom = (1 + (0.055 * k.kick + 0.02 * k.snare + 0.16 * this.push) * trip) * (1 + 0.16 * ease);
+            k.zoom = (1 + (0.15 * k.kick + 0.02 * k.snare + 0.16 * this.push) * trip) * (1 + 0.16 * ease);
         } else {
             const y = s.dir.style; k.style = y; let m = y.mainCol(); const lum = Math.max(m[0], m[1], m[2]); if (lum < 0.55) m = mixc(m, WHITE, 0.9 - lum); m = alpha(m, 1); k.accent = m; k.wall = m; k.hot = WHITE; k.deep = scaled(y.bg(0), 0.5); k.mid = y.bg(1);
             // The style says how deep the scene should look; the camera leans by that much and swings around it.
-            const deep = set.depth ? y.skew * Math.max(0, s.pulse3D) * Math.max(0.35, trip) / 0.7 : 0; if (lean) { k.pitch = clamp(Math.max(Math.acos(1 / (1 + deep)) + 0.12 * this.push, k.pitch * 0.8), 0, 0.86); k.az = PI / 2 + Math.sin(this.az * 0.9 - PI / 2 * 0.9) * 1.25; } k.bowl *= 0.8; k.twist *= 0.6; k.sidesA = k.sidesB = Math.max(3, s.ls.sides); k.morph = 1;
-            k.zoom = (set.pulse ? s.ls.pulseMin / Math.max(1, s.pulse) : 1) * (1 + (0.035 * k.kick + 0.14 * this.push) * trip) * (1 + 0.10 * ease); k.beat = tune ? tune.beat : s.totalSeconds() * 2; if (s.ls.cameraShake > 0) this.shake = Math.max(this.shake, s.ls.cameraShake * 0.6); k.dark = 0; k.iris = 1;
+            const deep = set.depth ? y.skew * Math.max(0, s.pulse3D) * Math.max(0.35, trip) / 0.7 : 0; if (lean) { k.pitch = clamp(Math.max(Math.acos(1 / (1 + deep * Math.min(1, 0.35 + 0.17 * lv))) + 0.12 * this.push, k.pitch * 0.8), 0, 0.86); k.az = PI / 2 + Math.sin(this.az * 0.9 - PI / 2 * 0.9) * 1.25; } k.bowl *= 0.8; k.twist *= 0.6; k.sidesA = k.sidesB = Math.max(3, s.ls.sides); k.morph = 1;
+            k.zoom = (set.pulse ? s.ls.pulseMin / Math.max(1, s.pulse) : 1) * (1 + (0.12 * k.kick + 0.14 * this.push) * trip) * (1 + 0.10 * ease); k.beat = tune ? tune.beat : s.totalSeconds() * 2; if (s.ls.cameraShake > 0) this.shake = Math.max(this.shake, s.ls.cameraShake * 0.6); k.dark = 0; k.iris = 1;
         }
         this.wave += dt; k.wave = this.wave * 1500; k.waveAmt = this.wave < 1 ? 1 - this.wave : 0; k.burst = set.flash && !calm ? 0.85 * Math.exp(-this.wave * 5) : 0; this.shake = approach(this.shake, 0, 7, dt);
         const sh = set.shake && this.shake > 0.2 ? this.shake * trip : 0; k.shakeX = this.rng.range(-1, 1) * sh; k.shakeY = this.rng.range(-1, 1) * sh; k.blinkReady = def && s.ls.swapEnabled && !s.dead ? s.swapReady() ? 1 : 0.25 : 0;
