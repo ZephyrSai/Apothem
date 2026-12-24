@@ -10,6 +10,17 @@ It has eleven levels of its own and also plays 22 levels from the Open Hexagon p
 
 The game has strong motion and flashing light. The first screen asks how much you want, and every effect has its own switch.
 
+## Levels that evolve
+
+About every ten seconds a level moves up a stage, on the beat. The song builds up, goes quiet for a moment, then drops into
+a new part, often in a higher key. At the same instant the room flashes, spins and settles into a new lean, shape and colour, and
+the new stage is called out on screen.
+
+In between, the camera circles the room, the floor and walls bend into tunnels and domes, and the drums, bass and melody
+drive the light, the walls and the camera. What you see never changes what you hit: the ring the player moves on stays flat.
+
+Every part of this has its own switch under Settings, Trip, and the "Still" preset turns off the flashes and most of the motion.
+
 ## Installing the Mac app
 
 It needs macOS 26 or later on Apple silicon.
@@ -44,7 +55,11 @@ versions 1.92 and 2.0 do not load.
 ## Music
 
 Every level has its own song, written for this game and played live, so there are no music files in the app.
-The notes are plain text in `src/songs.inc` and the instruments are in `src/synth.cpp`.
+Each song has a hook, a chorus over the same chords, a riff, and a last part where hook and chorus play together. A run starts
+on a random part and moves on each time the level evolves.
+
+The tunes are written in `tools/compose.py`, which makes `src/songs.inc`; `node tools/level-songs.mjs --write` then measures every
+song and evens out the loudness, without playing anything aloud. The instruments are in `src/synth.cpp`.
 
 If you own Open Hexagon, you can hear its original songs on its levels: Settings, Sound, "Your own copies"
 opens a folder, and any of its `.ogg` files you put there are used at once.

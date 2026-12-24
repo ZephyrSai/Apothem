@@ -1,0 +1,24 @@
+// Measures every song and sets its loudness (vol) and how far the melody stands in front (tune) in src/songs.inc. Nothing is played aloud.
+// node tools/level-songs.mjs [--write] [other songs file to compare]
+import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
+const here = path.dirname(fileURLToPath(import.meta.url)), web = path.join(here, '../web/src'), file = path.join(here, '../src/songs.inc'), { RATE } = await import(path.join(web, 'synth.js')).then(m => ({ RATE: m.RATE || 48000 })), { Synth, setSongs } = await import(path.join(web, 'synth.js')), { readSongs, FIRST } = await import(path.join(web, 'songs.js'));
+const text = f => fs.readFileSync(f, 'utf8').replace(/^R"SONGS\(\r?\n/, '').replace(/\)SONGS"\s*$/, ''), TEMPO = { aperture: 108, prism: 120, caustic: 116, parallax: 126, shutter: 122, gyre: 130, halation: 136, umbra: 102, singularity: 152, spectrum: 128, daily: 124, babysteps: 164, pointless: 135, flatteringshape: 147, seconddimension: 135, apeirogon: 183, commando: 145, euclideanpc: 157, pi: 165, labyrinth: 145, goldenratio: 145, evotutorial: 131, acceleradiant: 165, incongruence: 168, polyhedrug: 147, 'disc-o': 127, slither: 146, 'g-force': 129, massacre: 127, centrifugal: 132.4, reppaws: 140, arcadia: 135, bipolarity: 180 };
+// Loudness the way broadcasters measure it: a high shelf, a low cut, then average power.
+function loud(x) { const biq = (b, a) => { let x1 = 0, x2 = 0, y1 = 0, y2 = 0; return v => { const y = b[0] * v + b[1] * x1 + b[2] * x2 - a[0] * y1 - a[1] * y2; x2 = x1; x1 = v; y2 = y1; y1 = y; return y; }; }; let s = 0; for (const c of [0, 1]) { const f = biq([1.53512486, -2.69169619, 1.19839281], [-1.69065929, 0.73248077]), g = biq([1, -2, 1], [-1.99004745, 0.99007225]); for (let i = c; i < x.length; i += 2) { const y = g(f(x[i])); s += y * y; } } return -0.691 + 10 * Math.log10(s / (x.length / 2) + 1e-12); }
+export function play(id, bpm, from, beats, only, heat = 3, cues = FIRST) {
+    const y = new Synth(); y.musicGain = 0.7; y.intensity = heat; y.track(id, bpm, from, 0.02, cues); const B = Object.getPrototypeOf(y.band[0]), n = Math.floor(beats * 60 / bpm * RATE / 64) * 64, out = new Float32Array(n * 2);
+    if (only) for (const b of y.band) { const v = B.voice, d = B.drums; b.voice = function (w, ...a) { if ((w === this.lead || w === this.alt) === (only === 'tune')) v.call(this, w, ...a); }; b.drums = function () { if (only !== 'tune') d.call(this); }; } y.render(out, n); return out;
+}
+export const measure = (id, bpm) => { const a = [], l = [], r = []; for (const p of [0, 1, 2, 3]) { a.push(loud(play(id, bpm, p * 32, 16))); l.push(loud(play(id, bpm, p * 32, 16, 'tune'))); r.push(loud(play(id, bpm, p * 32, 16, 'rest'))); } const av = q => 10 * Math.log10(q.reduce((s, d) => s + 10 ** (d / 10), 0) / q.length); return { all: av(a), parts: a, front: l.map((d, i) => d - r[i]) }; };
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+    const arg = process.argv.slice(2), write = arg.includes('--write'), slice = arg.find(a => a.startsWith('--slice=')), other = arg.find(a => !a.startsWith('--')); let t = text(other || file); const LOUD = -17.2, FRONT = -1, found = {}, all = readSongs(t);
+    if (!slice) {                                    // four songs at a time
+        const { spawn } = await import('child_process'), parts = await Promise.all([0, 1, 2, 3].map(i => new Promise(r => { let o = ''; const c = spawn(process.execPath, [process.argv[1], `--slice=${i}`, ...arg]); c.stdout.on('data', d => { o += d; }); c.stderr.pipe(process.stderr); c.on('close', () => r(o)); })));
+        for (const l of parts.join('').split('\n')) if (l[0] === '{') Object.assign(found, JSON.parse(l)); for (const s of all) { const [vol, tune, line] = found[s.id]; console.log(line); t = t.replace(new RegExp(`^(= ${s.id} .*?)vol=\\S+ tune=\\S+`, 'm'), `$1vol=${vol.toFixed(2)} tune=${tune.toFixed(2)}`); }
+        if (write) fs.writeFileSync(file, 'R"SONGS(\n' + t.trimEnd() + '\n)SONGS"\n');
+    } else for (const s of all.filter((_, i) => i % 4 === +slice.slice(8))) {
+        let vol = s.vol, tune = s.tune, m; const go = () => { setSongs(t.replace(new RegExp(`^(= ${s.id} .*?)vol=\\S+ tune=\\S+`, 'm'), `$1vol=${vol} tune=${tune}`)); m = measure(s.id, TEMPO[s.id]); }; go();
+        if (write) for (let i = 0; i < 4; ++i) { const f = (m.front[0] + m.front[1] + m.front[3]) / 3; if (Math.abs(f - FRONT) < 0.3 && Math.abs(m.all - LOUD) < 0.2) break; tune = Math.min(3, Math.max(0.4, tune * 10 ** ((FRONT - f) / 20))); go(); vol = Math.min(1.6, Math.max(0.2, vol * 10 ** ((LOUD - m.all) / 20))); go(); }
+        console.log(JSON.stringify({ [s.id]: [vol, tune, [s.id.padEnd(16), m.all.toFixed(1), 'parts ' + m.parts.map(x => x.toFixed(1)).join(' '), 'melody in front ' + m.front.map(x => x.toFixed(1)).join(' '), `vol ${vol.toFixed(2)} tune ${tune.toFixed(2)}`].join('  ')] }));
+    }
+}

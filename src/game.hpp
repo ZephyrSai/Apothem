@@ -11,10 +11,10 @@ namespace apo {
 constexpr double kFree = -1e9;                          // a beat that means: keep your own time
 struct Sound {
     virtual ~Sound() = default;
-    virtual void music(const std::string& /*level*/, float /*bpm*/, double /*beat*/, float /*fade*/) {}     // blends into a level's song
+    virtual void music(const std::string& /*level*/, float /*bpm*/, double /*beat*/, float /*fade*/, const Cues& /*when the song changes part*/) {}     // blends into a level's song
     virtual bool song(const std::string& /*file*/, double /*at*/) { return false; }        // a pack's own music, if the user has it
     virtual void stop() {}
-    virtual void sync(double /*beat*/, float /*rate*/, int /*intensity*/, float /*open*/, bool /*dying*/) {}
+    virtual void sync(double /*beat*/, float /*rate*/, int /*intensity*/, float /*open*/, bool /*dying*/, const Cues&) {}
     virtual void sfx(Sfx, float) {}
     virtual void gains(float /*music*/, float /*sfx*/) {}
 };
@@ -30,10 +30,11 @@ public:
     Look look; std::vector<Spark> sparks; std::vector<V2> trail;
     void start(const LevelDef* def);
     void event(const Event& e, const Sim& s, const Settings& set);
-    void update(const Sim& s, const Settings& set, const LevelDef* def, float dt, float frac);
+    void update(const Sim& s, const Settings& set, const LevelDef* def, float dt, float frac, const Tune& tune); int level() const { return lv_; }
 private:
+    void evolve(const Settings& set);
     void burst(V2 at, int n, float speed, Col c, float size, float span);
-    Rng rng_{77}; float t_ = 0, rot_ = 0, lastRot_ = 0, shake_ = 0, dead_ = 0, wave_ = 9, turn_ = 0, kick_ = 0; int sides_ = 6, stage_ = 0; bool init_ = false;
+    Rng rng_{77}; float t_ = 0, rot_ = 0, lastRot_ = 0, shake_ = 0, dead_ = 0, wave_ = 9, az_ = kPi / 2, whirl_ = 0, push_ = 0, pose_[6]{}; int sides_ = 6, lv_ = 0; bool init_ = false; Pulse pulse_;
 };
 
 enum class Key : uint8_t { Left, Right, Up, Down, Act, Enter, Back, Tab, Focus, Slow, Replay, Options, Count };
@@ -69,6 +70,7 @@ private:
     std::string levelKey(int col, int lv, int ex) const; std::string recordKey() const; float exposure(int ex) const; int exposures() const; std::string exposureName(int ex) const;
     float fit(Font f, float size, float x, float y, const std::string& s, Col c, float maxW, float align = 0, float track = 0);
     int wrap(Font f, float size, float x, float y, float maxW, float lead, const std::string& s, Col c, int maxLines, float align = 0); void hit(float x, float y, float w, float h, std::function<void()> go) { hits_.push_back({x, y, w, h, std::move(go)}); }
+    Cues cues_{Cue{}}; const Song* tune_ = nullptr; int said_ = 0; std::string bannerSub_; void plan(); void follow(double beat, float bpm); struct Steps { int n; float left; }; Steps steps() const;
     bool own_() const { return collection_ == 0; }
     void select(int d); void collect(int c); void preview();
     std::string clock(float t) const; const LevelDef* def() const { return simCol_ == 0 ? &kLevels[(size_t)simLv_] : nullptr; } const PackDirector* packDir() const { return simCol_ == 1 && sim_ ? static_cast<const PackDirector*>(sim_->dir.get()) : nullptr; }

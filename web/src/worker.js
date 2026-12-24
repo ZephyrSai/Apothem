@@ -12,8 +12,8 @@ self.onmessage = e => {
         case 'songs': setSongs(m.text); syn = new Synth(); break;
         case 'open': port = m.port; n = 0; out = m.out; port.onmessage = q => { if (!port) return; if (q.data === 0) { if (n < 24 && clock() - added > 0.05) { added = clock(); more(); } } else fill(q.data); }; for (let i = 0; i < m.n; ++i) more(); break;
         case 'close': if (port) { port.onmessage = null; port.close(); port = null; } break;
-        case 'track': syn.track(m.level, m.bpm, m.beat, m.fade); goal = m.beat; at = m.at; rate = 1; playing = true; dying = false; break;
-        case 'sync': if (!playing) { playing = true; syn.playing = true; } goal = m.beat; at = m.at; rate = m.rate; syn.intensity = m.heat; syn.open = m.open; syn.braking = dying = m.dying; break;
+        case 'track': syn.track(m.level, m.bpm, m.beat, m.fade, m.cues); goal = m.beat; at = m.at; rate = 1; playing = true; dying = false; break;
+        case 'sync': if (!playing) { playing = true; syn.playing = true; } goal = m.beat; at = m.at; rate = m.rate; if (m.cues) syn.cues = m.cues; syn.intensity = m.heat; syn.open = m.open; syn.braking = dying = m.dying; break;
         case 'stop': playing = false; syn.ease = 0.0008; syn.playing = false; break;
         case 'sfx': if (syn.sfxGain > 0.001) syn.trigger(m.s, m.v); break;
         case 'gains': syn.musicGain = m.music; syn.sfxGain = m.sfx; break;

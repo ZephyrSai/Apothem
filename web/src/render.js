@@ -6,40 +6,49 @@ import { WHITE, alpha, scaled } from './view.js';
 const VERT = `#version 300 es
 precision highp float; precision highp int;`, FRAG = `#version 300 es
 precision highp float; precision highp int;`;
-const UNI = `layout(std140) uniform U { vec4 deep, mid, wall, accent; vec2 rot, tilt, shake, res; float zoom, aspect, camera, skew, time, beat, kick, trip, sidesA, sidesB, morph, wave, backdrop, dark, player, orbit, flash, gone, beatGap, warp, groundZ, drift, hdr, waveAmt; };
+const UNI = `layout(std140) uniform U { vec4 deep, mid, wall, accent; vec2 rot, tilt, shake, res; float zoom, aspect, camera, skew, time, beat, kick, trip, sidesA, sidesB, morph, wave, backdrop, dark, player, orbit, flash, gone, beatGap, warp, groundZ, drift, hdr, waveAmt, bowl, twist, ripple, phase, snare, leadAt, leadAmt, burst; };
 #define sat(x) clamp(x, 0.0, 1.0)
 `;
 const LIT = `float lit(vec2 w) { if (dark <= 0.0) return 1.0; float r = length(w), a = atan(w.y, w.x) - player; a = abs(a - 6.2831853 * floor(a / 6.2831853 + 0.5));
  float pool = exp(-max(0.0, r - orbit) / 95.0), beam = (1.0 - smoothstep(0.12, 0.75, a)) * exp(-r / 620.0); return mix(1.0, sat(max(pool, beam) + kick * 0.10 + waveAmt * 0.5), dark); }
 `;
-const PROJECT = `vec4 project(vec3 p, float down) { vec2 q = vec2(p.x * rot.x - p.y * rot.y, p.x * rot.y + p.y * rot.x); q.y = (q.y + down) / skew; q += shake;
- float ca = cos(tilt.x), sa = sin(tilt.x), cb = cos(tilt.y), sb = sin(tilt.y), x = q.x * cb + p.z * sb, z1 = -q.x * sb + p.z * cb, y = q.y * ca - z1 * sa, z = q.y * sa + z1 * ca;
- float D = camera, w = max(D - z, 1.0), n = 60.0, f = D + 3200.0, s = 2.0 * D / (768.0 * zoom); return vec4(x * s / aspect, -y * s, (2.0 * f * (w - n) - w * (f - n)) / (f - n), w); }
+const PROJECT = `
+// The field is not a flat sheet: away from the player it sinks into a tunnel or swells into a dome, winds up like a spring, and carries waves on the beat.
+// It follows the shape of the room, so walls and floor bend together. Nothing moves inside the player's ring, so what you see is what you hit.
+float side(float r, float a, float n) { float h = 3.14159265 / n, d = mod(a + h, 2.0 * h) - h; return r * cos(d) / cos(h); }
+vec3 bend(vec3 p) { float r = length(p.xy); if (r < 95.0) return p; float a = atan(p.y, p.x), k = max(mix(side(r, a, sidesA), side(r, a, sidesB), morph) - 95.0, 0.0), t = twist * (r - 95.0) * 0.001, c = cos(t), s = sin(t);
+ p.xy = vec2(p.x * c - p.y * s, p.x * s + p.y * c); p.z -= bowl * (bowl < 0.0 ? 500.0 * (1.0 - exp(-k / 500.0)) : 1500.0 * (1.0 - exp(-k / 1500.0))); p.z += ripple * sin(k * 0.0125 - phase) * min(1.0, k / 170.0); return p; }
+vec4 project(vec3 p) { p = bend(p); vec2 q = vec2(p.x * rot.x - p.y * rot.y, p.x * rot.y + p.y * rot.x) + shake;
+ // tilt.x is how far the field leans, tilt.y which way round it leans.
+ vec2 d = vec2(cos(tilt.y), sin(tilt.y)); float ca = cos(tilt.x), sa = sin(tilt.x), l = dot(q, d), z = l * sa + p.z * ca; q += d * (l * ca - p.z * sa - l);
+ float D = camera, w = D - z, n = 60.0, f = D + 16000.0, s = 2.0 * D / (768.0 * zoom); return vec4(q.x * s / aspect, -q.y * s, (2.0 * f * (w - n) - w * (f - n)) / (f - n), w); }
 `;
 const IN = `layout(location=0) in vec3 p; layout(location=1) in vec4 c; layout(location=2) in vec2 uv; out vec4 vc; out vec2 vu; out vec2 vw;
 `;
 const S = {
-    world_v: VERT + UNI + PROJECT + IN + `void main() { gl_Position = project(p, 0.0); vc = c; vu = uv; vw = p.xy; }`,
+    world_v: VERT + UNI + PROJECT + IN + `void main() { gl_Position = project(p); vc = c; vu = uv; vw = p.xy; }`,
     solid_f: FRAG + UNI + LIT + `in vec4 vc; in vec2 vu; in vec2 vw; out vec4 o; void main() { vec3 c = vc.rgb * lit(vw); float g = dot(c, vec3(0.3, 0.59, 0.11)); o = vec4(mix(c, vec3(g) * 0.7, gone * 0.75), vc.a); }`,
     glow_f: FRAG + UNI + LIT + `in vec4 vc; in vec2 vu; in vec2 vw; out vec4 o; void main() { float k = sat(1.0 - length(vu)); o = vec4(vc.rgb * vc.a * k * k * lit(vw) * (1.0 - gone * 0.6), 0.0); }`,
-    layer_v: VERT + UNI + PROJECT + IN + `uniform vec4 lcol; uniform vec4 lay; void main() { float n = lay.x - 1.0 - float(gl_InstanceID); gl_Position = project(p, lay.y * (n + 1.0)); float a = lcol.a; if (lay.z != 0.0) a = sat(a / lay.z - n * lay.w / 255.0); vc = vec4(lcol.rgb, a); vu = vec2(0.0); vw = vec2(0.0); }`,
-    ground_v: VERT + UNI + PROJECT + `out vec2 w; void main() { int i = gl_VertexID; vec2 q = vec2((i == 1 || i == 2 || i == 4) ? 1.0 : -1.0, (i == 2 || i == 4 || i == 5) ? 1.0 : -1.0) * 2300.0; gl_Position = project(vec3(q, groundZ), 0.0); w = q; }`,
+    layer_v: VERT + UNI + PROJECT + IN + `uniform vec4 lcol; uniform vec4 lay; void main() { float n = lay.x - 1.0 - float(gl_InstanceID); gl_Position = project(vec3(p.xy, p.z - lay.y * (n + 1.0))); float a = lcol.a; if (lay.z != 0.0) a = sat(a / lay.z - n * lay.w / 255.0); vc = vec4(lcol.rgb, a); vu = vec2(0.0); vw = vec2(0.0); }`,
+ground_v: VERT + UNI + PROJECT + `out vec2 w; void main() { int q = gl_VertexID / 6, i = gl_VertexID % 6, seg = int(max(sidesA, sidesB)) * 6; float a = float(q % seg + ((i == 1 || i == 2 || i == 4) ? 1 : 0)) / float(seg) * 6.2831853 + 3.14159265 / sidesB, r = 12000.0 * pow(float(q / seg + ((i == 2 || i == 4 || i == 5) ? 1 : 0)) / 18.0, 2.8);
+ w = vec2(cos(a), sin(a)) * r; gl_Position = project(vec3(w, groundZ)); }`,
     ground_f: FRAG + UNI + LIT + `in vec2 w; out vec4 o;
 float sector(float a, float n, float r) { float x = a / 6.2831853 * n + 0.5, f = fract(x), id = floor(x); id = id - n * floor(id / n);
  float w = clamp(1.6 / max(r, 1.0) * n / 6.2831853, 0.0002, 0.2), v = mod(id, 2.0); if (mod(n, 2.0) > 0.5 && id > n - 1.5) v = 0.5;
  float nx = mod(id + 1.0, n), vn = mod(nx, 2.0); if (mod(n, 2.0) > 0.5 && nx > n - 1.5) vn = 0.5; return mix(v, vn, smoothstep(1.0 - w, 1.0, f)); }
 void main() { float r = length(w), a = atan(w.y, w.x); if (warp > 0.0) a += warp * 0.05 * sin(r * 0.011 - time * 1.1);
- float s = mix(sector(a, sidesA, r), sector(a, sidesB, r), morph), far = sat(r / 900.0); vec3 base = mix(mid.rgb, deep.rgb, pow(far, 0.75)), c = base * mix(0.62, 1.0, s);
+ float s = mix(sector(a, sidesA, r), sector(a, sidesB, r), morph), far = sat(r / 900.0); vec3 base = mix(mid.rgb, deep.rgb, pow(far, 0.75)), c = base * (mix(0.62, 1.0, s) + trip * (0.95 * kick * s + 0.80 * snare * (1.0 - s)) * exp(-r / 1100.0));
+ float id = floor(a / 6.2831853 * sidesB + 0.5); id -= sidesB * floor(id / sidesB); if (abs(id - (leadAt - sidesB * floor(leadAt / sidesB))) < 0.5) c += accent.rgb * leadAmt * 0.34 * trip * smoothstep(60.0, 260.0, r) * exp(-r / 700.0);
  if (backdrop < 0.5) { o = vec4(base * 0.10 * s, 1.0); return; }
  if (backdrop > 1.5) {
   vec2 p = w * 0.0040; float t = time * 0.22, g = 0.0, amp = 1.0;
   for (int i = 0; i < 3; ++i) { float k = float(i); p += vec2(sin(p.y * 1.7 + t * (1.0 + 0.3 * k)), cos(p.x * 1.6 - t * (0.9 + 0.25 * k))) * 0.62; vec2 e = abs(sin(p * 1.35 + vec2(t, -t))); g += amp * pow(sat(1.0 - 0.5 * (e.x + e.y)), 5.0); p = p * 1.42 + 1.7; amp *= 0.62; }
   vec3 tint = mix(wall.rgb, accent.rgb, 0.5 + 0.5 * sin(r * 0.006 - time * 0.4 + a * 2.0)); c += tint * g * (0.16 + 0.24 * trip) * smoothstep(70.0, 330.0, r) * (1.0 + kick * 0.8 * trip);
   float tw = a + 0.0011 * r + time * 0.05, bl = abs(fract(tw / 6.2831853 * 9.0) - 0.5) * 2.0; c *= 1.0 - 0.20 * smoothstep(0.90, 1.0, bl) * smoothstep(120.0, 420.0, r);
-  float ph = (r - orbit) / beatGap + beat, ring = abs(fract(ph) - 0.5); ring = smoothstep(0.5 - 2.4 / beatGap, 0.5, ring); c += accent.rgb * ring * 0.075 * (1.0 - smoothstep(200.0, 1000.0, r)) * step(orbit, r);
-  c *= 1.0 + kick * 0.22 * trip * exp(-r / 500.0);
+  float ph = (r - orbit) / beatGap + beat, ring = abs(fract(ph) - 0.5); ring = smoothstep(0.5 - 5.0 / beatGap, 0.5, ring); c += accent.rgb * ring * (0.10 + 0.55 * kick * trip) * (1.0 - smoothstep(200.0, 1300.0, r)) * step(orbit, r);
+  c *= 1.0 + kick * 0.40 * trip * exp(-r / 600.0);
  }
- float d = (r - wave) / 46.0, wv = exp(-d * d) * waveAmt; c += mix(accent.rgb, wall.rgb, 0.3) * wv * 0.55; c *= lit(w); float l = dot(c, vec3(0.3, 0.59, 0.11)); c = mix(c, vec3(l) * 0.6, gone * 0.75);
+ float d = (r - wave) / 46.0, wv = exp(-d * d) * waveAmt; c += mix(accent.rgb, wall.rgb, 0.3) * wv * 1.1 + (accent.rgb * 0.5 + 0.18) * burst * exp(-r / 1500.0); c *= lit(w); float l = dot(c, vec3(0.3, 0.59, 0.11)); c = mix(c, vec3(l) * 0.6, gone * 0.75);
  float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5; o = vec4(c + n / 255.0, 1.0); }`,
     flat_v: VERT + `layout(location=0) in vec3 p; layout(location=1) in vec4 c; uniform vec2 size; out vec4 vc; void main() { gl_Position = vec4(p.x / size.x * 2.0 - 1.0, 1.0 - p.y / size.y * 2.0, 0.0, 1.0); vc = c; }`,
     flat_f: FRAG + `in vec4 vc; out vec4 o; void main() { o = vc; }`,
@@ -53,10 +62,10 @@ void main() { float r = length(w), a = atan(w.y, w.x); if (warp > 0.0) a += warp
   vec3 t = texture(trail, e).rgb; float edge = smoothstep(0.10, 0.45, r), amt = fold > 0.0 ? fold * 0.42 * edge : echo * 0.38 * (0.35 + 0.65 * edge); c += t * amt * (1.0 - min(c, vec3(1.0)) * 0.85); }
  o = vec4(c, 1.0); }`,
 };
-const H0 = 58, STRIDE = 24, polar2 = (o, a, r) => { o[0] = Math.cos(a) * r; o[1] = Math.sin(a) * r; return o; }, P = (a, r) => [Math.cos(a) * r, Math.sin(a) * r];
+const H0 = 58, RINGS = [95, 200, 340, 560, 900, 1500, 3000, 12000], STRIDE = 24, polar2 = (o, a, r) => { o[0] = Math.cos(a) * r; o[1] = Math.sin(a) * r; return o; }, P = (a, r) => [Math.cos(a) * r, Math.sin(a) * r];
 
 export class Renderer {
-    constructor(canvas) { this.canvas = canvas; this.gl = null; this.cap = 4096; this.buf = new ArrayBuffer(this.cap * STRIDE); this.f = new Float32Array(this.buf); this.b = new Uint8Array(this.buf); this.n = 0; this.batches = []; this.u = new Float32Array(48); this.w = this.h = 0; this.lost = false; this.copy = newWall(); this.aa = null; this.has = false; this.offset = [0, 0]; this.flatAt = -1; canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; }); canvas.addEventListener('webglcontextrestored', () => { if (this.gl) { this.lost = false; this.setup(); } }); }
+    constructor(canvas) { this.canvas = canvas; this.gl = null; this.cap = 4096; this.buf = new ArrayBuffer(this.cap * STRIDE); this.f = new Float32Array(this.buf); this.b = new Uint8Array(this.buf); this.n = 0; this.batches = []; this.u = new Float32Array(56); this.w = this.h = 0; this.lost = false; this.copy = newWall(); this.aa = null; this.has = false; this.offset = [0, 0]; this.flatAt = -1; canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; }); canvas.addEventListener('webglcontextrestored', () => { if (this.gl) { this.lost = false; this.setup(); } }); }
     // The page's own smoothing is used without effects; with effects a separate smoothed picture is made and combined.
     open(smoothing) {
         const gl = this.canvas.getContext('webgl2', { antialias: smoothing, alpha: false, depth: true, stencil: false, preserveDrawingBuffer: false, powerPreference: 'default', desynchronized: false }); if (!gl) return false; this.gl = gl; this.aa = smoothing; this.setup(); return true;
@@ -65,7 +74,7 @@ export class Renderer {
         const gl = this.gl, sh = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); return s; }, prog = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, S[v])); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, S[f])); gl.linkProgram(p); return p; };
         this.p = { ground: prog('ground_v', 'ground_f'), solid: prog('world_v', 'solid_f'), glow: prog('world_v', 'glow_f'), stack: prog('layer_v', 'solid_f'), flat: prog('flat_v', 'flat_f') }; this.post = null;
         for (const k in this.p) { const p = this.p[k]; if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error('graphics: ' + (gl.getProgramInfoLog(p) || gl.getAttachedShaders(p).map(s => gl.getShaderInfoLog(s)).join(' '))); if (k !== 'flat') gl.uniformBlockBinding(p, gl.getUniformBlockIndex(p, 'U'), 0); } this.fsize = gl.getUniformLocation(this.p.flat, 'size');
-        this.lcol = gl.getUniformLocation(this.p.stack, 'lcol'); this.lay = gl.getUniformLocation(this.p.stack, 'lay'); this.ubo = gl.createBuffer(); gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo); gl.bufferData(gl.UNIFORM_BUFFER, 192, gl.DYNAMIC_DRAW); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.ubo);
+        this.lcol = gl.getUniformLocation(this.p.stack, 'lcol'); this.lay = gl.getUniformLocation(this.p.stack, 'lay'); this.ubo = gl.createBuffer(); gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo); gl.bufferData(gl.UNIFORM_BUFFER, 224, gl.DYNAMIC_DRAW); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.ubo);
         this.vaos = [0, 1, 2].map(() => { const v = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, STRIDE, 12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, STRIDE, 16); return { v, b, size: 0 }; }); this.slot = 0; this.empty = gl.createVertexArray(); this.freePost(true);
     }
     freePost(gone) { const gl = this.gl, t = this.tex; if (t && !gone) { for (const k of ['fbo', 'sfbo', 'e0', 'e1']) gl.deleteFramebuffer(t[k]); for (const k of ['rc', 'rd']) gl.deleteRenderbuffer(t[k]); for (const k of ['scene', 't0', 't1']) gl.deleteTexture(t[k]); } this.tex = null; }
@@ -94,22 +103,25 @@ export class Renderer {
         this.n = 0; this.flatAt = -1; this.batches.length = 0; this.has = true; this.look = k; const pk = !!k.style, u = this.u, col = (o, c) => { u[o] = c[0]; u[o + 1] = c[1]; u[o + 2] = c[2]; u[o + 3] = c[3]; }, asp = this.w / Math.max(1, this.h); col(0, k.deep); col(4, k.mid); col(8, k.wall); col(12, k.accent);
         // Tall and narrow screens step back so the walls still arrive with the same warning.
         let zoom = 1 / Math.max(0.05, k.zoom); if (asp < 4 / 3) zoom *= Math.max(1, asp < 1 ? 700 / (768 * asp) : 4 / 3 / asp * mix(700 / 1024, 1, sat((asp - 1) * 3)));
-        const shake = this.offset; u.set([Math.cos(k.rot), Math.sin(k.rot), k.tiltX, k.tiltY, (k.shakeX + shake[0]) * zoom, (k.shakeY + shake[1]) * zoom, this.w, this.h, zoom, asp, 1250, 1, k.time, k.beat, k.kick, k.trip, k.sidesA, k.sidesB, k.morph, k.wave, set.backdrop], 16);
-        const ang = mix(sim.lastAngle, sim.angle, sim.justSwapped ? 1 : k.frac); u.set([pk ? 0 : k.dark, ang, sim.radius, 0, k.gone, Math.max(40, k.beatGap), set.warp ? k.trip : 0, set.depth && !pk ? -H0 : 0, 0, 0, k.waveAmt], 37); const back = (1 - k.frac) / RATE;
+        const shake = this.offset; u.set([Math.cos(k.rot), Math.sin(k.rot), k.pitch, k.az, (k.shakeX + shake[0]) * zoom, (k.shakeY + shake[1]) * zoom, this.w, this.h, zoom, asp, 980 - 150 * k.kick * Math.min(1, k.trip), 1, k.time, k.beat, k.kick * k.light, k.trip, k.sidesA, k.sidesB, k.morph, k.wave, set.backdrop], 16);
+        const ang = mix(sim.lastAngle, sim.angle, sim.justSwapped ? 1 : k.frac); u.set([pk ? 0 : k.dark, ang, sim.radius, 0, k.gone, Math.max(40, k.beatGap), set.warp ? k.trip : 0, set.depth && !pk ? -H0 : 0, 0, 0, k.waveAmt, k.bowl, k.twist, k.ripple, k.phase, k.snare * k.light, k.leadAt, k.leadAmt * k.light, k.burst], 37); const back = (1 - k.frac) / RATE;
         if (pk) this.packWorld(sim, k, set, ang, back * 60); else this.lightWorld(sim, k, set, ang, back);
     }
     lightWorld(sim, k, set, ang, back) {
-        this.batches.push({ pipe: 'ground', first: 0, n: 6, depth: false }); const H = set.depth ? H0 : 0, R = sim.radius, now = sim.seconds() - (sim.dead ? 0 : back), W = sim.walls; for (const w of W) if (w.timed) placeTimed(w, now, R, 1 / Math.cos(w.half));
+        this.batches.push({ pipe: 'ground', first: 0, n: 18 * 36 * Math.max(k.sidesA, k.sidesB), depth: false }); const H = set.depth ? H0 * k.lift : 0, R = sim.radius, now = sim.seconds() - (sim.dead ? 0 : back), W = sim.walls; for (const w of W) if (w.timed) placeTimed(w, now, R, 1 / Math.cos(w.half));
         let f = this.n; if (set.glow) { for (const w of W) { const r = w.rad, g = w.ang; if (r[0] < R * 0.55 || r[0] > 1150) continue; const c = alpha(k.wall, 0.50 * sat(1.25 - (r[0] - R) / 620)), a = P(g[0], r[0]), b = P(g[1], r[1]), d = P(g[1], r[1] - 74), e = P(g[0], r[0] - 74); this.vert(a[0], a[1], -H, c, 0, 0); this.vert(b[0], b[1], -H, c, 0, 0); this.vert(d[0], d[1], -H, c, 0, 1); this.vert(a[0], a[1], -H, c, 0, 0); this.vert(d[0], d[1], -H, c, 0, 1); this.vert(e[0], e[1], -H, c, 0, 1); } this.add('glow', f, false); }
-        f = this.n; for (const w of W) this.wall(w, k, H, R); this.add('solid', f, true); f = this.n; this.iris(k, R); this.orbit(k, R, ang); this.add('solid', f, false);
+        f = this.n; for (const w of W) this.wall(w, k, H, R); this.add('solid', f, true); f = this.n; this.iris(k, R * k.punch); this.orbit(k, R, ang); this.add('solid', f, false);
         if (set.glow) { f = this.n; this.blob(0, 0, R * 0.9 * (0.5 + 0.5 * k.iris) * 1.5, alpha(mixc(k.accent, WHITE, 0.35), 0.30 + 0.32 * k.kick + 0.25 * k.iris), 1); this.add('glow', f, false); }
         this.mote(sim, k, set, ang, R);
     }
     wall(w, k, H, R) {
-        const g = w.ang, ri = Math.max(w.rad[0], R * 0.42), ro = Math.max(w.rad[2], R * 0.42); if (ro - ri < 0.2 || ri > 1300) return; const fade = smooth((w.rad[2] - R * 0.42) / 26) * (1 - sat((ri - 700) / 450)), a = P(g[0], ri), b = P(g[1], ri), c = P(g[2], ro), d = P(g[3], ro), body = w.shade ? mixc(k.wall, k.accent, 0.16) : k.wall;
-        this.q4(a, b, c, d, 0, alpha(mixc(body, k.hot, 0.30), fade), alpha(scaled(body, 0.62), fade)); const lip = Math.min(5.5, (ro - ri) * 0.5), hot = alpha(k.hot, fade); this.q4(a, b, P(g[1], ri + lip), P(g[0], ri + lip), 0.6, hot, hot); if (H <= 0) return;
-        const top = alpha(scaled(body, 0.58), fade), bot = alpha(mixc(scaled(body, 0.30), k.mid, 0.35), fade), side = scaled(top, 0.72); this.face(a, b, H, top, bot); if (!(w.join & 1)) this.face(d, a, H, side, bot); if (!(w.join & 2)) this.face(b, c, H, side, bot); this.face(c, d, H, scaled(top, 0.4), bot);
+        const g = w.ang, ri = Math.max(w.rad[0], R * 0.42), ro = Math.max(w.rad[2], R * 0.42); if (ro - ri < 0.2 || ri > 1300) return; const fade = smooth((w.rad[2] - R * 0.42) / 26) * (1 - sat((ri - 780) / 400)), body = w.shade ? mixc(k.wall, k.accent, 0.16) : k.wall, n = Math.min(12, Math.max(1, Math.ceil((ro - ri) / 150)));
+        const near = alpha(mixc(body, k.hot, 0.30 + 0.45 * k.kick * Math.min(1, k.trip)), fade), far = alpha(scaled(body, 0.62), fade), lip = Math.min(5.5, (ro - ri) * 0.5), hot = alpha(k.hot, fade), top = alpha(scaled(body, 0.58), fade), bot = alpha(mixc(scaled(body, 0.30), k.mid, 0.35), fade), side = scaled(top, 0.72); let a = P(g[0], ri), b = P(g[1], ri), c0 = near;
+        this.q4(a, b, P(g[1], ri + lip), P(g[0], ri + lip), 0.6, hot, hot); if (H > 0) this.face(a, b, H, top, bot);
+        for (let i = 1; i <= n; ++i) { const t = i / n, r = mix(ri, ro, t), c = P(mix(g[1], g[2], t), r), d = P(mix(g[0], g[3], t), r), c1 = mixc(near, far, t); this.q4(a, b, c, d, 0, c0, c1); if (H > 0) { if (!(w.join & 1)) this.face(d, a, H, side, bot); if (!(w.join & 2)) this.face(b, c, H, side, bot); if (i === n) this.face(c, d, H, scaled(top, 0.4), bot); } a = d; b = c; c0 = c1; }
     }
+    // Long walls are cut into pieces, so they bend with the field.
+    strip(a, b, c, d, col) { const n = Math.min(12, Math.max(1, Math.ceil(Math.hypot(d[0] - a[0], d[1] - a[1]) / 150))), at = (p, q, t) => [mix(p[0], q[0], t), mix(p[1], q[1], t)]; let l = a, r = b; for (let i = 1; i <= n; ++i) { const x = i === n ? d : at(a, d, i / n), y = i === n ? c : at(b, c, i / n); this.q4(l, r, y, x, 0, col, col); l = x; r = y; } }
     iris(k, R) {
         const rp = R * 0.70, n0 = k.sidesA, n1 = k.sidesB, n = Math.min(Math.max(n0, n1), 12), m = smooth(k.morph), at = (i, q) => (Math.min(Math.floor(i * q / n + 0.001), q) + 0.5) * TAU / q, open = 0.16 + 0.62 * k.iris + 0.06 * k.kick, tw = (1 - open) * 1.25, v = [], h = [];
         for (let i = 0; i < n; ++i) { const a = mix(at(i, n0), at(i, n1), m) - TAU / n * 0; v.push(P(a, rp)); h.push(P(a + tw, rp * open)); }
@@ -128,14 +140,14 @@ export class Renderer {
     }
     packWorld(sim, k, set, ang, bt) {
         const y = k.style, n = sim.ls.sides, div = TAU / n, R = sim.radius, mono = set.contrast, O = [0, 0], X = [0, 0], Y = [0, 0]; let f = this.n;
-        for (let i = 0; i < n; ++i) { let c = set.backdrop === 0 || mono ? [0.02, 0.02, 0.02, 1] : y.bg(i); if (i % 2 === 0 && i === n - 1 && sim.ls.darkenUneven) c = scaled(c, 1 / 1.4); if (set.backdrop === 1) c = scaled(c, 0.8); c = scaled(alpha(c, 1), 1 + 0.10 * k.kick * k.trip); const a = rad(y.bgRot) + div * i, e = set.backdrop === 2 && !mono ? scaled(c, 0.72) : c; this.tri(O, polar2(X, a + div / 2, 2400), polar2(Y, a - div / 2, 2400), 0, c, e, e); } this.add('solid', f, false);
-        const w0 = this.n, wc = mono ? WHITE : y.calc(y.wall); for (const w of sim.walls) { const c = w.hueMod !== 0 && !mono ? shift(wc, w.hueMod) : wc, back = w.speed.v * 5 * bt, ca = w.curve.v / 60 * bt, p = [0, 1, 2, 3].map(i => P(w.ang[i] - ca, w.rad[i] < R * 0.5 ? w.rad[i] : w.rad[i] + back)); this.q4(p[0], p[1], p[2], p[3], 0, c, c); }
+        for (let i = 0; i < n; ++i) { let c = set.backdrop === 0 || mono ? [0.02, 0.02, 0.02, 1] : y.bg(i); if (i % 2 === 0 && i === n - 1 && sim.ls.darkenUneven) c = scaled(c, 1 / 1.4); if (set.backdrop === 1) c = scaled(c, 0.8); c = scaled(alpha(c, 1), 1 + 0.10 * k.kick * k.trip); const a = rad(y.bgRot) + div * i, hit = 1 + (i & 1 ? 0.5 * k.snare : 0.5 * k.kick) * k.light * Math.min(1.2, k.trip) * (mono ? 0 : 1), c1 = scaled(c, hit), dim = set.backdrop === 2 && !mono ? 0.62 : 1; let p0 = O, p1 = O, was = c1; for (let j = 0; j < RINGS.length; ++j) { const q0 = P(a + div / 2, RINGS[j]), q1 = P(a - div / 2, RINGS[j]), q = sat(RINGS[j] / 1600), e = scaled(mixc(c1, c, q), mix(1, dim, q)); if (j) this.tri(p0, q0, q1, 0, was, e, e); if (j) this.tri(p0, q1, p1, 0, was, e, was); else this.tri(O, q0, q1, 0, was, e, e); p0 = q0; p1 = q1; was = e; } } this.add('solid', f, false);
+        const w0 = this.n, wc = mono ? WHITE : y.calc(y.wall); for (const w of sim.walls) { const c = w.hueMod !== 0 && !mono ? shift(wc, w.hueMod) : wc, back = w.speed.v * 5 * bt, ca = w.curve.v / 60 * bt, p = [0, 1, 2, 3].map(i => P(w.ang[i] - ca, w.rad[i] < R * 0.5 ? w.rad[i] : w.rad[i] + back)); this.strip(p[0], p[1], p[2], p[3], c); }
         for (const w of sim.freeWalls) if (w.alive) { const p = w.p, c = w.c; for (const i of [0, 1, 2, 0, 2, 3]) this.vert(p[i * 2], p[i * 2 + 1], 0, c[i], 0, 0); }
         const w1 = this.n, mc = mono ? WHITE : y.mainCol(), pr = R * 0.75; for (let i = 0; i < n; ++i) { const a = div * i; this.q4(P(a - div / 2, pr), P(a + div / 2, pr), P(a + div / 2, pr + 5), P(a - div / 2, pr + 5), 0, mc, mc); }
         const p1 = this.n, pc = mono ? [1, 0.85, 0.2, 1] : y.calc(y.player); if (!sim.dead) this.kite(P(ang, R), ang + sim.tiltDir * rad(17), 9.5, 7.4, 3.4, rad(104), 0, pc, pc); const t1 = this.n;
         const cap = mono ? [0, 0, 0, 1] : y.capCol(); for (let i = 0; i < n; ++i) { const a = div * i; this.tri(polar2(X, a - div / 2, pr), polar2(Y, a + div / 2, pr), O, 0, cap, cap, cap); } const c1 = this.n;
-        const effect = set.depth ? y.skew * sim.pulse3D * Math.max(0.35, k.trip) / 0.7 : 0; this.u[27] = 1 + Math.max(0, effect);
-        if (set.depth && y.depth >= 1) { const step = y.spacing * y.persp * effect * 3.6 * 1.4, cnt = Math.min(60, Math.floor(y.depth)), own = y.over[3] <= 0, dk = y.darken, stack = (a, b, c) => { if (b > a) this.batches.push({ pipe: 'stack', first: a, n: b - a, depth: false, col: dk ? [c[0] / dk, c[1] / dk, c[2] / dk, c[3]] : [0, 0, 0, 0], lay: [cnt, step, y.alphaMult, y.alphaFall] }); }, o = mono ? [0.5, 0.5, 0.5, 1] : y.overCol(); stack(w0, w1, own && !mono ? wc : o); stack(w1, p1, o); stack(p1, t1, own && !mono ? pc : o); }
+        const effect = set.depth ? y.skew * sim.pulse3D * Math.max(0.35, k.trip) / 0.7 : 0; 
+        if (set.depth && y.depth >= 1) { const step = Math.min(1100 / Math.min(60, y.depth), Math.max(y.spacing * y.persp * effect * 3.6 * 1.4 / Math.max(0.35, Math.sin(k.pitch)), y.spacing * 5 * (1 + 0.8 * k.kick))), cnt = Math.min(60, Math.floor(y.depth)), own = y.over[3] <= 0, dk = y.darken, stack = (a, b, c) => { if (b > a) this.batches.push({ pipe: 'stack', first: a, n: b - a, depth: false, col: dk ? [c[0] / dk, c[1] / dk, c[2] / dk, c[3]] : [0, 0, 0, 0], lay: [cnt, step, y.alphaMult, y.alphaFall] }); }, o = mono ? [0.5, 0.5, 0.5, 1] : y.overCol(); stack(w0, w1, own && !mono ? wc : o); stack(w1, p1, o); stack(p1, t1, own && !mono ? pc : o); }
         f = this.n; if (set.trail && sim.showTrail) this.trail(k, R, 0, pc, 3, 1); this.sparks(k, false); this.add('glow', f, false); const solid = (a, b) => { if (b > a) this.batches.push({ pipe: 'solid', first: a, n: b - a, depth: false }); }; solid(w0, w1); solid(t1, c1); solid(w1, p1); solid(p1, t1);
     }
 
@@ -147,7 +159,7 @@ export class Renderer {
     draw() {
         const gl = this.gl; if (!gl || this.lost || !this.has) return; const post = needsPost(this.set), k = this.look; if (post && !this.tex) this.makePost(); const t = this.tex, vao = this.vaos[this.slot = (this.slot + 1) % 3], bytes = this.n * STRIDE;
         gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, this.u); gl.bindVertexArray(vao.v); gl.bindBuffer(gl.ARRAY_BUFFER, vao.b); if (bytes > vao.size) { vao.size = Math.max(bytes * 1.5 | 0, 96 << 10); gl.bufferData(gl.ARRAY_BUFFER, vao.size, gl.STREAM_DRAW); } gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.b, 0, bytes);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, post ? t.fbo : null); gl.viewport(0, 0, this.w, this.h); gl.depthMask(true); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.depthFunc(gl.LEQUAL); let now = '', depth = null;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, post ? t.fbo : null); gl.viewport(0, 0, this.w, this.h); gl.depthMask(true); { const c = this.has && this.look && !this.look.style ? this.look.deep : [0, 0, 0]; gl.clearColor(c[0] * 0.5, c[1] * 0.5, c[2] * 0.5, 1); } gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.depthFunc(gl.LEQUAL); let now = '', depth = null;
         for (const b of this.batches) { if (b.depth !== depth) { depth = b.depth; if (depth) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST); } if (b.pipe !== now) { now = b.pipe; gl.useProgram(this.p[now]); if (now === 'ground') gl.disable(gl.BLEND); else { gl.enable(gl.BLEND); if (now === 'glow') gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); else gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); } }
             if (now === 'stack') { gl.uniform4fv(this.lcol, b.col); gl.uniform4fv(this.lay, b.lay); gl.drawArraysInstanced(gl.TRIANGLES, b.first, b.n, b.lay[0]); } else gl.drawArrays(gl.TRIANGLES, b.first, b.n); }
         gl.disable(gl.DEPTH_TEST); if (!post) { this.top(vao); return; } gl.disable(gl.BLEND); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.sfbo); gl.blitFramebuffer(0, 0, this.w, this.h, 0, 0, this.w, this.h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);

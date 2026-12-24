@@ -10,8 +10,8 @@ process(i, o) { const L = o[0][0], R = o[0][1] || L; let k = 0; while (k < L.len
 export class Sound {
     constructor(workerUrl, songs) { this.ctx = null; this.node = null; this.playing = false; this.allowed = true; this.touched = false; this.gain = 0.7; this.fx = 0.8; this.lastFx = this.lastWant = -9; this.lastSync = 0; this.opening = false; try { this.w = new Worker(workerUrl); this.w.postMessage({ k: 'songs', text: songs }); } catch { this.w = null; } }
     send(m, t) { if (this.w) this.w.postMessage(m, t || []); }
-    music(level, bpm, beat, fade) { this.playing = true; this.lastSync = 0; this.send({ k: 'track', level, bpm, beat, fade, at: clock() }); }
-    sync(beat, rate, heat, open, dying) { this.playing = true; const t = clock(), key = `${beat <= FREE}${rate.toFixed(2)}${heat}${open.toFixed(2)}${dying}`; if (key === this.key && t - this.lastSync < 0.1) return; this.key = key; this.lastSync = t; this.send({ k: 'sync', beat, rate, heat, open, dying, at: t }); }
+    music(level, bpm, beat, fade, cues) { this.playing = true; this.lastSync = 0; this.cues = cues; this.send({ k: 'track', level, bpm, beat, fade, cues, at: clock() }); }
+    sync(beat, rate, heat, open, dying, cues) { this.playing = true; const t = clock(), fresh = cues !== this.cues, key = `${beat <= FREE}${rate.toFixed(2)}${heat}${open.toFixed(2)}${dying}`; if (key === this.key && !fresh && t - this.lastSync < 0.1) return; this.cues = cues; this.key = key; this.lastSync = t; this.send({ k: 'sync', beat, rate, heat, open, dying, cues: fresh ? cues : null, at: t }); }
     stop() { if (!this.playing) return; this.playing = false; this.key = ''; this.send({ k: 'stop' }); this.tick(); }
     sfx(s, v = 0) { if (this.fx <= 0.001) return; this.lastFx = clock(); this.tick(); this.send({ k: 'sfx', s, v }); }
     gains(m, f) { this.gain = m; this.fx = f; this.send({ k: 'gains', music: m, sfx: f }); }
