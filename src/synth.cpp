@@ -104,11 +104,11 @@ const std::vector<Song>& allSongs() {
 const Song& songFor(const std::string& id) { auto& all = allSongs(); for (auto& s : all) if (s.id == id) return s; return all[(size_t)(hashStr(id) % all.size())]; }
 
 // ---------------------------------------------------------------- a song being played
-float Band::hz(int d, int oct, bool sharp) const { d -= 1; int o = d >= 0 ? d / 7 : -((6 - d) / 7), i = d - o * 7; return 440.f * std::exp2((song->root - 69 + 12 * (oct + o) + kScale[song->scale][i] + (sharp ? 1 : 0)) / 12.f); }
+float Band::hz(int d, int oct, bool sharp) const { d -= 1; int o = d >= 0 ? d / 7 : -((6 - d) / 7), i = d - o * 7; return 440.f * std::exp2((song->root + lift - 69 + 12 * (oct + o) + kScale[song->scale][i] + (sharp ? 1 : 0)) / 12.f); }
 
-void Band::start(const Song& s, float b, double at) {
-    song = &s; bpm = b; beat = at; last_ = (int64_t)std::floor(at * 4 + 1e-6) - 1; ns_ = 0x12345678u ^ (uint32_t)hashStr(s.id);
-    bass_ = lead_ = alt_ = Voice{}; for (auto& v : keys_) v = Voice{}; for (auto& v : pad_) v = Voice{}; for (Hit* h : {&kick_, &snare_, &clap_, &hat_, &open_, &perc_, &crash_, &rise_}) *h = Hit{};
+void Band::start(const Song& s, float b, double at, const Cues& c) {
+    song = &s; cues = c; lift = 0; bpm = b; beat = at; last_ = (int64_t)std::floor(at * 4 + 1e-6) - 1; ns_ = 0x12345678u ^ (uint32_t)hashStr(s.id);
+    bass_ = lead_ = alt_ = Voice{}; for (auto& v : keys_) v = Voice{}; for (auto& v : pad_) v = Voice{}; for (Hit* h : {&kick_, &snare_, &clap_, &hat_, &open_, &perc_, &crash_, &rise_, &boom_}) *h = Hit{};
     std::fill(del_.begin(), del_.end(), 0.f); std::fill(rev_.begin(), rev_.end(), 0.f); std::memset(ap_, 0, sizeof ap_); duck_ = duckS_ = 0; for (float& x : dl_) x = 0; for (float& x : rl_) x = 0; keyAt_ = 0; chord_ = -9;
 }
 
@@ -120,37 +120,39 @@ void Band::play(Voice& v, int patch, float f, float sec, float vel, bool slide) 
 }
 
 void Band::step(int64_t k, int heat, float sec) {
-    const Song& s = *song; const int parts = (int)s.parts.size(), i = (int)(k & 15), bar = (int)(k >> 4); barIn_ = bar & 7; const Song::Part& q = s.parts[(size_t)((bar >> 3) % parts)]; const int at = barIn_ * 16 + i; const bool second = barIn_ >= 4;
+    const Song& s = *song; const int parts = (int)s.parts.size(), lifts[8] = {0, 0, 2, 2, 3, 5, 5, 7}; const Cue cue = cueAt(cues, k); const int64_t since = k - (int64_t)(cue.beat * 4); if (since < 0) return;
+    const bool hitNow = since == 0 && cue.lv > 0; const int i = (int)(since & 15), bar = (int)(since >> 4); barIn_ = bar & 7; const Song::Part& q = s.parts[(size_t)((cue.part + (bar >> 3)) % parts)]; lift = lifts[std::min(7, cue.lv)]; int to = 99; for (const Cue& c : cues) if (c.beat * 4 > (double)k) to = std::min(to, (int)(c.beat * 4 - (double)k)); const int at = barIn_ * 16 + i; const bool second = barIn_ >= 4;
     auto cell = [&](Lane l, int off = 0) -> Cell { auto& c = q.lane[l]; return c.empty() ? Cell{} : c[(size_t)((at + off) % (int)c.size())]; };
     auto length = [&](Lane l) { int n = 1; while (n < 32 && cell(l, n).kind == 1) ++n; return n; };
-    int ch = q.chord[barIn_ & 3];
+    int ch = q.chord[barIn_ & 3]; auto hit = [](Hit& h, float vel, float pitch = 1) { h.t = 0; h.ph = h.ph2 = 0; h.a = 1; h.x = h.y = h.z = 1; h.vel = vel; h.p = pitch; };
+    // The last beats before an evolution: a rising roll, a breath of silence, then everything lands together.
+    const bool roll = to <= 8, hush = to <= 2; if (to == 16) { hit(rise_, 1.2f); rise_.p = sec * 14; } if (hitNow) { hit(boom_, 1); hit(crash_, 1.5f); chord_ = -9; } if (roll && !hush && (to <= 5 || to % 2 == 0)) hit(snare_, 0.5f + 0.09f * (8 - to), 1 + 0.03f * (8 - to));
     if (ch != chord_ || i == 0) {
-        bool changed = ch != chord_ || barIn_ == 0; chord_ = ch; float lo = 440.f * std::exp2((s.root - 69 - 14 - (s.root > 68 ? 5 : 0)) / 12.f); int n = s.seven ? 4 : 3;
+        bool changed = ch != chord_ || barIn_ == 0; chord_ = ch; float lo = 440.f * std::exp2((s.root + lift - 69 - 14 - (s.root > 68 ? 5 : 0)) / 12.f); int n = s.seven ? 4 : 3;
         for (int c = 0; c < n; ++c) { float f = hz(ch + c * 2, -2); while (f < lo) f *= 2; while (f >= lo * 2) f *= 0.5f; chordHz_[c] = f; }
         for (int a = 0; a < n; ++a) for (int b = a + 1; b < n; ++b) if (chordHz_[b] < chordHz_[a]) std::swap(chordHz_[a], chordHz_[b]);
         for (int c = n; c < 8; ++c) chordHz_[c] = chordHz_[c - n] * 2;
         if (s.pad >= 0 && (changed || !pad_[0].on)) for (int c = 0; c < n; ++c) play(pad_[c], s.pad, chordHz_[c], sec * 16.5f, 0.8f, pad_[c].on);
     }
     // drums, with a fill at the end of each part
-    const bool fill = barIn_ == 7 && i >= 8, cut = fill && s.fill == 2 && i >= 12; auto hit = [](Hit& h, float vel, float pitch = 1) { h.t = 0; h.ph = h.ph2 = 0; h.a = 1; h.x = h.y = h.z = 1; h.vel = vel; h.p = pitch; };
+    const bool fill = barIn_ == 7 && i >= 8, cut = hush || (fill && s.fill == 2 && i >= 12);
     auto vel = [](Cell c) { return c.v == 100 ? 1.15f : c.v == 60 ? 0.38f : 0.92f; };
     Cell c = cell(LKick); bool drumsOn = !q.lane[LKick].empty() || !q.lane[LSnare].empty();
-    bool kick = c.kind == 2 && !(fill && s.fill == 0) && !cut; if (fill && s.fill == 3 && (i == 8 || i == 10 || i >= 12)) kick = true;
-    if (kick) { hit(kick_, 1); duck_ = 1; }
+    if ((kickCell(s, q, barIn_, i) && !cut && !(roll && to <= 4)) || hitNow) { hit(kick_, 1); duck_ = 1; }
     if ((c = cell(LSnare)).kind == 2 && !cut) hit(snare_, vel(c)); if ((c = cell(LClap)).kind == 2 && !cut) hit(clap_, vel(c));
     if (fill && drumsOn) { if (s.fill == 0) hit(snare_, 0.35f + 0.09f * (i - 8)); if (s.fill == 1 && (i == 8 || i == 10 || i >= 12)) { hit(perc_, 1.2f, 1.5f - 0.1f * (i - 8)); perc_.k = 2; } if (s.fill == 2 && i == 12) hit(snare_, 1.2f); if (s.fill == 3 && (i & 3) == 2) hit(snare_, 0.9f); }
-    else if (barIn_ == 3 && i >= 14 && heat >= 2 && drumsOn) hit(snare_, 0.4f + 0.2f * (i - 14));
-    if ((c = cell(LHat)).kind == 2 && !cut) { hit(hat_, vel(c) * ((i & 3) == 0 ? 0.8f : (i & 3) == 2 ? 1.f : 0.6f)); open_.t = std::max(open_.t, 5.f); } else if (heat >= 5 && !cut) hit(hat_, 0.32f);
-    if (heat >= 1 && (c = cell(LOpen)).kind == 2 && !cut) hit(open_, vel(c));
-    if (heat >= 1 && !fill && (c = cell(LPerc)).kind == 2) { hit(perc_, 0.8f, c.v < 10 ? std::exp2((c.v - 5) / 6.f) : 1.f); perc_.k = kKits[s.kit].perc; }
-    if (at == 0 && k > 0) hit(crash_, 1); if (at == 96 && heat >= 1) { hit(rise_, 1); rise_.p = sec * 32; }
+    else if (barIn_ == 3 && i >= 14 && drumsOn) hit(snare_, 0.4f + 0.2f * (i - 14));
+    if ((c = cell(LHat)).kind == 2 && !cut) { hit(hat_, vel(c) * ((i & 3) == 0 ? 0.8f : (i & 3) == 2 ? 1.f : 0.6f)); open_.t = std::max(open_.t, 5.f); } else if (heat >= 3 && !cut) hit(hat_, 0.32f);
+    if ((c = cell(LOpen)).kind == 2 && !cut) hit(open_, vel(c));
+    if (!fill && (c = cell(LPerc)).kind == 2) { hit(perc_, 0.8f, c.v < 10 ? std::exp2((c.v - 5) / 6.f) : 1.f); perc_.k = kKits[s.kit].perc; }
+    if (at == 0 && k > 0 && !hitNow) hit(crash_, 1); if (at == 96 && to > 48) { hit(rise_, 1); rise_.p = sec * 32; }
     // instruments
     if ((c = cell(LBass)).kind == 2 && !cut) { float f = hz(ch + (c.v < 20 ? c.v : 1) - 1, -3, c.sharp); while (f < 53) f *= 2; play(bass_, s.bass, f, sec * (length(LBass) - 0.14f), 1, c.slide); }
-    if ((c = cell(LKeys)).kind == 2 && s.keys >= 0) { float len = sec * (length(LKeys) - 0.2f); if (kPatch[s.keys].extra & Chip) play(keys_[0], s.keys, chordHz_[0], len, 1, false);
+    if ((c = cell(LKeys)).kind == 2 && s.keys >= 0 && !hush) { float len = sec * (length(LKeys) - 0.2f); if (kPatch[s.keys].extra & Chip) play(keys_[0], s.keys, chordHz_[0], len, 1, false);
         else if (c.v >= 60) for (int n = 0; n < (kPatch[s.keys].extra & Fifth ? 1 : s.seven ? 4 : 3); ++n) play(keys_[n], s.keys, kPatch[s.keys].extra & Fifth ? hz(ch, -2) * (hz(ch, -2) < 110 ? 2 : 1) : chordHz_[n], len, c.v == 100 ? 1.1f : 0.9f, false); else play(keys_[keyAt_++ & 3], s.keys, chordHz_[(c.v - 1) & 7] * 2, sec * 1.6f, 1.05f, false); }
     c = cell(LLead); if (c.kind == 2) { int n = length(LLead); play(lead_, s.lead, hz(c.v, 0, c.sharp), sec * (n - (n > 1 ? 0.15f : 0.22f)), (i & 3) == 0 ? 1.f : 0.88f, c.slide);
-        // the second time round, a harmony joins in
-        if (second && q.lane[LAlt].empty() && heat >= 1) { int d = c.v + 2; for (int g = 0; g < 3; ++g) { int o = mod(d - ch, 7); if (o == 0 || o == 2 || o == 4) break; ++d; } play(alt_, s.alt, hz(d, 0), sec * (n - 0.2f), 0.62f, c.slide); } }
+        // an octave above thickens the tune; the second time round, a harmony joins in instead
+        if (second && q.lane[LAlt].empty()) { int d = c.v + 2; for (int g = 0; g < 3; ++g) { int o = mod(d - ch, 7); if (o == 0 || o == 2 || o == 4) break; ++d; } play(alt_, s.alt, hz(d, 0), sec * (n - 0.2f), 0.62f, c.slide); } else if (q.lane[LAlt].empty()) play(alt_, s.alt, hz(c.v, 1, c.sharp), sec * (n - 0.3f), 0.42f, c.slide); }
     if ((c = cell(LAlt)).kind == 2) play(alt_, s.alt, hz(c.v, 0, c.sharp), sec * (length(LAlt) - 0.2f), q.lane[LLead].empty() ? 1.12f : 0.8f, c.slide);
 }
 
@@ -215,7 +217,8 @@ void Band::drums(int) {
                 case 5: h.ph += (240 + 190 * std::exp(-t * 48)) * h.p * kDt; x = (sin1(h.ph) + 0.35f * sin1(h.ph * 2.2f) * std::exp(-t * 50)) * std::exp(-t * 15) + noise() * std::exp(-t * 160) * 0.25f; break;   // hand drum
                 default: h.y += (noise() - h.y) * 0.5f; x = (noise() - h.y) * sat(t * 130) * std::exp(-t * 34) * 0.55f; break; }                                                                             // shaker
             x *= h.vel * 0.40f; L[i] += x; R[i] += x * 0.75f; room_[0][i] += x * 0.3f; room_[1][i] += x * 0.4f; echo_[1][i] += x * 0.12f; } h.t += kBt; }
-    if (rise_.t < rise_.p) { Hit& h = rise_; float q = h.t / h.p; Filter f = filter(500 * std::exp2(q * 3.6f), 0.55f); Svf& s = reinterpret_cast<Svf&>(h.x); if (h.t == 0) s = {}; for (int i = 0; i < kBlk; ++i) { float x = band(s, f, noise()) * q * q * 0.34f; L[i] += x * (1 - 0.4f * q); R[i] += x * (0.6f + 0.4f * q); room_[0][i] += x * 0.4f; } h.t += kBt; }
+    if (boom_.t < 1.6f && boom_.vel > 0) { Hit& h = boom_; for (int i = 0; i < kBlk; ++i) { float t = h.t + i * kDt; h.ph += (34 + 130 * std::exp(-t * 9)) * kDt; h.y += (noise() - h.y) * (0.03f + 0.5f * std::exp(-t * 14)); float x = limit(sin1(h.ph) * std::exp(-t * 2.6f) * 1.8f) * 0.55f + h.y * std::exp(-t * 5) * 0.42f; L[i] += x; R[i] += x; room_[0][i] += x * 0.25f; room_[1][i] += x * 0.25f; } h.t += kBt; }
+    if (rise_.t < rise_.p && rise_.vel > 0) { Hit& h = rise_; float q = h.t / h.p; Filter f = filter(500 * std::exp2(q * 3.6f), 0.55f); Svf& s = reinterpret_cast<Svf&>(h.x); if (h.t == 0) s = {}; for (int i = 0; i < kBlk; ++i) { float x = band(s, f, noise()) * q * q * 0.34f; L[i] += x * (1 - 0.4f * q); R[i] += x * (0.6f + 0.4f * q); room_[0][i] += x * 0.4f; } h.t += kBt; }
 }
 
 void Band::render(float* L, float* R, float key, float rate, int heat, bool drop) {
@@ -238,10 +241,10 @@ void Band::render(float* L, float* R, float key, float rate, int heat, bool drop
 }
 
 // ---------------------------------------------------------------- everything together
-Synth::Synth() { allSongs(); band_[0].start(allSongs()[0], 108, 0); band_[1].start(allSongs()[0], 108, 0); }
-float Synth::note(int d, int oct) const { const Song& s = *band_[cur_].song; int o = d >= 0 ? d / 7 : -((6 - d) / 7), i = d - o * 7; return 440.f * std::exp2((s.root - 69 + 12 * (oct + o) + kScale[s.scale][i]) / 12.f); }
+Synth::Synth() { allSongs(); band_[0].start(allSongs()[0], 108, 0, {Cue{}}); band_[1].start(allSongs()[0], 108, 0, {Cue{}}); }
+float Synth::note(int d, int oct) const { const Song& s = *band_[cur_].song; int o = d >= 0 ? d / 7 : -((6 - d) / 7), i = d - o * 7; return 440.f * std::exp2((s.root + band_[cur_].lift - 69 + 12 * (oct + o) + kScale[s.scale][i]) / 12.f); }
 
-void Synth::track(const std::string& level, float bpm, double at, float fade) { next_ = {true, &songFor(level), bpm, std::max(0.02f, fade), at}; playing = true; braking = false; ease = 0.0008f; Band& other = band_[cur_ ^ 1]; if (other.gain > 0) { other.goal = 0; other.slope = 25; } }
+void Synth::track(const std::string& level, float bpm, double at, float fade, const Cues& cues) { next_ = {true, &songFor(level), bpm, std::max(0.02f, fade), at, cues}; playing = true; braking = false; ease = 0.0008f; Band& other = band_[cur_ ^ 1]; if (other.gain > 0) { other.goal = 0; other.slope = 25; } }
 
 void Synth::trigger(Sfx k, float v) {
     if (k == Sfx::Graze) { graze_ = std::min(graze_ + 1, 9.f); v = graze_; }
@@ -280,7 +283,7 @@ void Synth::render(float* out, int frames) {
     for (int at = 0; at + kBlk <= frames; at += kBlk) {
         float L[kBlk]{}, R[kBlk]{}; const float want = playing ? musicGain : 0; const bool quiet = want <= 0.001f && mg_ < 0.0015f;
         auto rate = [&] { return speed * brake_; }; auto key = [&] { return braking || brake_ < 0.97f ? 0.25f + 0.75f * brake_ : 0.55f + 0.45f * std::min(1.2f, speed); };
-        if (next_.on && (quiet || band_[cur_ ^ 1].gain <= 0.001f)) { oldRate_ = rate(); oldKey_ = key(); brake_ = 1; Band &a = band_[cur_], &b = band_[cur_ ^ 1]; a.goal = 0; a.slope = 1.4f / next_.fade; b.start(*next_.song, next_.bpm, next_.beat); b.gain = 0; b.goal = 1; b.slope = 1 / next_.fade; cur_ ^= 1; next_.on = false; }
+        if (next_.on && (quiet || band_[cur_ ^ 1].gain <= 0.001f)) { oldRate_ = rate(); oldKey_ = key(); brake_ = 1; Band &a = band_[cur_], &b = band_[cur_ ^ 1]; a.goal = 0; a.slope = 1.4f / next_.fade; b.start(*next_.song, next_.bpm, next_.beat, next_.cues); b.gain = 0; b.goal = 1; b.slope = 1 / next_.fade; cur_ ^= 1; next_.on = false; }
         if (!quiet) {
             if (!next_.on) brake_ += ((braking ? 0.f : 1.f) - brake_) * (braking ? 0.0019f : 0.06f);
             band_[cur_].render(L, R, key(), rate(), intensity, braking && brake_ < 0.3f); Band& o = band_[cur_ ^ 1]; if (o.gain > 0.0005f) o.render(L, R, oldKey_, std::max(0.02f, oldRate_), 2, oldRate_ < 0.3f);

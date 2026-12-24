@@ -1,6 +1,7 @@
 // Apothem for the browser - music and sound effects, played live. Mirrors src/synth.cpp and reads the same songs.inc.
 // Runs in a worker of its own; the browser's audio thread only copies finished blocks.
 import { hashStr } from './core.js';
+import { readSongs, songFor, cueAt, kickCell, FIRST, REST, LK, LS, LT, LH, LO, LP, LB, LA, LL, LM } from './songs.js';
 const RATE = 48000, BLK = 32, DT = 1 / RATE, BT = BLK * DT, PI = Math.PI, exp = Math.exp, floor = Math.floor, abs = Math.abs, exp2 = v => 2 ** v, sat = v => v < 0 ? 0 : v > 1 ? 1 : v, mix = (a, b, t) => a + (b - a) * t;
 const sin1 = p => { p -= floor(p); p = p * 2 - 1; const y = 4 * p * (1 - (p < 0 ? -p : p)); return -(0.225 * (y * (y < 0 ? -y : y) - y) + y); }, blep = (t, dt) => { if (t < dt) { t /= dt; return t + t - t * t - 1; } if (t > 1 - dt) { t = (t - 1) / dt; return t * t + t + t + 1; } return 0; };
 const soft = x => x / (1 + abs(x) * 0.55), limit = x => x > 3 ? 1 : x < -3 ? -1 : x * (27 + x * x) / (27 + 9 * x * x), knee = x => { const a = x < 0 ? -x : x; if (a <= 0.62) return x; const y = 0.62 + 0.36 * Math.tanh((a - 0.62) / 0.36); return x < 0 ? -y : y; };
@@ -52,38 +53,21 @@ const KIT = [['bit',52,240,28,0,1,10,1.2,.80,180,.35,26,.75,15,9,0,60,14,3,0,.26
     ['wave',50,160,32,1200,340,9,1.8,.84,165,.50,14,.80,3.2,.20,.25,55,10,1,.4,.22,2,.40]];
 const pf = 'id w uni det duty pwm sub fmR fmI fmD cut env dec res a d s r vib glide bend drive gain extra echo room'.split(' '), kf = 'id kf k1 kd1 k2 kd2 kAmp kDrive kLev sf sTone sToneD sNoise sNoiseD sGate sLp hd od hHold metal hLev perc clap'.split(' '), named = f => r => Object.fromEntries(f.map((k, i) => [k, r[i]]));
 const kPatch = PATCH.map(named(pf)), kKits = KIT.map(named(kf)), patchId = n => kPatch.findIndex(p => p.id === n);
-const kScaleNames = ['minor', 'major', 'dorian', 'phrygian', 'harmonic', 'arabic'], kScale = [[0, 2, 3, 5, 7, 8, 10], [0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 9, 10], [0, 1, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 8, 11], [0, 1, 4, 5, 7, 8, 10]];
-const LANES = 'KSTHOPBALMD', LK = 0, LS = 1, LT = 2, LH = 3, LO = 4, LP = 5, LB = 6, LA = 7, LL = 8, LM = 9, REST = { kind: 0, v: 0, sharp: false, slide: false };
-
-export function readSongs(text) {
-    const out = []; let base = LANES.split('').map(() => []), part = null, s = null;
-    for (const l of text.split('\n')) {
-        if (!l || l[0] === '#') continue;
-        if (l[0] === '=') {
-            const w = l.slice(2).split(' '); s = { id: w[0], root: 69, scale: 0, kit: 0, bass: 0, lead: 0, alt: 0, keys: 0, pad: -1, echo: 3, wob: 2, fill: 0, swing: 0, duck: 0.4, room: 0.15, vol: 1, tune: 1, seven: false, parts: [] }; out.push(s); part = null; base = base.map(() => []);
-            for (const x of w.slice(1)) { const q = x.indexOf('='); if (q < 0) continue; const k = x.slice(0, q), v = x.slice(q + 1), f = parseFloat(v) || 0; if (['swing', 'duck', 'room', 'vol', 'tune', 'root', 'echo', 'wob'].includes(k)) s[k] = f; else if (k === 'seven') s.seven = f > 0; else if (k === 'scale') s.scale = Math.max(0, kScaleNames.indexOf(v)); else if (k === 'kit') s.kit = Math.max(0, kKits.findIndex(q => q.id === v)); else if (['bass', 'lead', 'alt', 'keys', 'pad'].includes(k)) s[k] = patchId(v); }
-            s.fill = Number(hashStr(s.id) >> 7n & 3n); continue;
-        }
-        if (!s) continue; if (l[0] === '[') { part = { chord: [1, 1, 1, 1], lane: base.slice() }; let n = 0; for (const c of l) if (c >= '1' && c <= '7' && n < 4) part.chord[n++] = +c; s.parts.push(part); continue; }
-        const w = LANES.indexOf(l[0]); if (w < 0 || l.length < 3) continue; let cells = [], sharp = false, slide = false;
-        for (let i = 2; i < l.length; ++i) { const c = l[i]; if (c === ' ' || c === '|') continue; if (c === '#') { sharp = true; continue; } if (c === '/') { slide = true; continue; } let kind = 2, v = 0; if (c === '-') kind = 1; else if (c === '.') kind = 0; else v = c >= '1' && c <= '9' ? +c : c >= 'a' && c <= 'e' ? c.charCodeAt(0) - 87 : c >= 'P' && c <= 'V' ? c.charCodeAt(0) - 86 : c === 'X' ? 100 : c === 'o' ? 60 : 80; cells.push({ kind, v, sharp: kind === 2 && sharp, slide: kind === 2 && slide }); sharp = slide = false; }
-        if (cells.length === 1 && cells[0].kind === 0) cells = []; (part ? part.lane : base)[w] = cells;
-    } return out;
-}
-let songs = []; export const setSongs = t => { songs = readSongs(t); }; const songFor = id => songs.find(s => s.id === id) || songs[Number(hashStr(id) % BigInt(songs.length))];
+const kScale = [[0, 2, 3, 5, 7, 8, 10], [0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 9, 10], [0, 1, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 8, 11], [0, 1, 4, 5, 7, 8, 10]];
+let songs = []; export const setSongs = t => { songs = readSongs(t, patchId, n => Math.max(0, kKits.findIndex(q => q.id === n))); }; const pickSong = id => songFor(songs, id);
 
 const newVoice = () => ({ ph: new Float64Array(7), f: 220, ft: 220, t: 9, rt: 9, left: 0, e: 0, vel: 1, lfo: 0, n: 0, on: false, lo: new Float64Array(4), fo: new Float64Array(6) }), newHit = () => ({ t: 9, ph: 0, ph2: 0, a: 0, x: 0, y: 0, z: 0, vel: 0, p: 1, k: 0 });
 const hit = (h, vel, pitch = 1) => { h.t = 0; h.ph = h.ph2 = 0; h.a = 1; h.x = h.y = h.z = 1; h.vel = vel; h.p = pitch; }, loud = c => c.v === 100 ? 1.15 : c.v === 60 ? 0.38 : 0.92;
 const filter = (fc, res) => { const x = PI * Math.min(fc, 17000) * DT, g = x * (1 + x * x * (0.3333 + x * x * 0.1333)), k = 2 - 1.96 * res, a1 = 1 / (1 + g * (g + k)), a2 = g * a1; return [a1, a2, g * a2, k]; };
-const VOW = [[780, 1180, 2750], [430, 1750, 2600], [310, 2250, 3000], [470, 850, 2750], [340, 720, 2600]], WOB = [1, 2, 1.5, 3], HM = [1, 1.4471, 1.9265, 2.6637, 3.41], RM = [1, 1.414, 2.31], buf = [new Float64Array(BLK), new Float64Array(BLK)], LN = [1693, 2309, 2903, 3701], AP = [283, 379];
+const LIFT = [0, 0, 2, 2, 3, 5, 5, 7], VOW = [[780, 1180, 2750], [430, 1750, 2600], [310, 2250, 3000], [470, 850, 2750], [340, 720, 2600]], WOB = [1, 2, 1.5, 3], HM = [1, 1.4471, 1.9265, 2.6637, 3.41], RM = [1, 1.414, 2.31], buf = [new Float64Array(BLK), new Float64Array(BLK)], LN = [1693, 2309, 2903, 3701], AP = [283, 379];
 
 class Band {
     constructor() { this.del = new Float32Array(65536); this.rev = new Float32Array(16384); this.ap = [new Float32Array(512), new Float32Array(512)]; this.dry = [0, 1].map(() => new Float64Array(BLK)); this.ec = [0, 1].map(() => new Float64Array(BLK)); this.rm = [0, 1].map(() => new Float64Array(BLK)); this.beat = 0; this.bpm = 120; this.gain = this.goal = 0; this.slope = 1; this.song = null; this.dp = this.rp = this.apAt = 0; this.hatHold = 0; this.nl = [0, 0, 0]; this.tl = [0, 0]; this.chordHz = new Float64Array(8); }
     noise() { let n = this.ns; n ^= n << 13; n ^= n >>> 17; n ^= n << 5; this.ns = n; return n * 4.656612e-10; }
     seek(b) { this.beat = b; this.last = floor(b * 4 + 1e-6); }
-    hz(d, oct, sharp = false) { d -= 1; const o = floor(d / 7); return 440 * exp2((this.song.root - 69 + 12 * (oct + o) + kScale[this.song.scale][d - o * 7] + (sharp ? 1 : 0)) / 12); }
-    start(s, bpm, at) {
-        this.song = s; this.bpm = bpm; this.beat = at; this.last = floor(at * 4 + 1e-6) - 1; this.ns = 0x12345678 ^ Number(hashStr(s.id) & 0xFFFFFFFFn) | 0; this.bass = newVoice(); this.lead = newVoice(); this.alt = newVoice(); this.keys = [0, 1, 2, 3].map(newVoice); this.pad = [0, 1, 2, 3].map(newVoice); for (const h of ['kick', 'snare', 'clap', 'hat', 'opn', 'perc', 'crash', 'rise']) this[h] = newHit();
+    hz(d, oct, sharp = false) { d -= 1; const o = floor(d / 7); return 440 * exp2((this.song.root + this.lift - 69 + 12 * (oct + o) + kScale[this.song.scale][d - o * 7] + (sharp ? 1 : 0)) / 12); }
+    start(s, bpm, at, cues) {
+        this.song = s; this.cues = cues || FIRST; this.bpm = bpm; this.beat = at; this.last = floor(at * 4 + 1e-6) - 1; this.ns = 0x12345678 ^ Number(hashStr(s.id) & 0xFFFFFFFFn) | 0; this.bass = newVoice(); this.lead = newVoice(); this.alt = newVoice(); this.keys = [0, 1, 2, 3].map(newVoice); this.pad = [0, 1, 2, 3].map(newVoice); for (const h of ['kick', 'snare', 'clap', 'hat', 'opn', 'perc', 'crash', 'rise', 'boom']) this[h] = newHit(); this.lift = 0;
         this.del.fill(0); this.rev.fill(0); this.ap[0].fill(0); this.ap[1].fill(0); this.duck = this.duckS = 0; this.dl0 = this.dl1 = 0; this.rl = [0, 0, 0, 0]; this.keyAt = 0; this.chord = -9; this.barIn = 0;
     }
     play(v, patch, f, sec, vel, slide) {
@@ -91,20 +75,22 @@ class Band {
         if (!(p.glide > 0 && live)) v.f = f; if (!v.on) for (let i = 0; i < 7; ++i) v.ph[i] = p.uni > 1 ? (i * 0.381966 + 0.1) % 1 : 0; v.t = 0; v.rt = 0; v.left = sec; v.vel = vel; v.on = true; ++v.n;
     }
     step(k, heat, sec) {
-        const s = this.song, i = k & 15, bar = k >> 4, barIn = this.barIn = bar & 7, q = s.parts[(bar >> 3) % s.parts.length], at = barIn * 16 + i, second = barIn >= 4, cell = (l, off = 0) => { const c = q.lane[l]; return c.length ? c[(at + off) % c.length] : REST; }, length = l => { let n = 1; while (n < 32 && cell(l, n).kind === 1) ++n; return n; }, H = this.chordHz, ch = q.chord[barIn & 3], kit = kKits[s.kit];
+        const s = this.song, cue = cueAt(this.cues, k), since = k - cue.beat * 4, hitNow = since === 0 && cue.lv > 0, i = since & 15, bar = since >> 4, barIn = this.barIn = bar & 7, q = s.parts[(cue.part + (bar >> 3)) % s.parts.length], at = barIn * 16 + i, second = barIn >= 4, cell = (l, off = 0) => { const c = q.lane[l]; return c.length ? c[(at + off) % c.length] : REST; }, length = l => { let n = 1; while (n < 32 && cell(l, n).kind === 1) ++n; return n; }, H = this.chordHz, ch = q.chord[barIn & 3], kit = kKits[s.kit]; if (since < 0) return; this.lift = LIFT[Math.min(7, cue.lv)]; let to = 99; for (const c of this.cues) if (c.beat * 4 > k) to = Math.min(to, c.beat * 4 - k);
+        // The last beats before an evolution: a rising roll, a breath of silence, then everything lands together.
+        const roll = to <= 8, hush = to <= 2; if (to === 16) { hit(this.rise, 1.2); this.rise.p = sec * 14; } if (hitNow) { hit(this.boom, 1); hit(this.crash, 1.5); this.chord = -9; } if (roll && !hush && (to <= 5 || to % 2 === 0)) hit(this.snare, 0.5 + 0.09 * (8 - to), 1 + 0.03 * (8 - to));
         if (ch !== this.chord || i === 0) {
-            const changed = ch !== this.chord || barIn === 0, n = s.seven ? 4 : 3, lo = 440 * exp2((s.root - 69 - 14 - (s.root > 68 ? 5 : 0)) / 12); this.chord = ch; const c = []; for (let j = 0; j < n; ++j) { let f = this.hz(ch + j * 2, -2); while (f < lo) f *= 2; while (f >= lo * 2) f *= 0.5; c.push(f); } c.sort((a, b) => a - b); for (let j = 0; j < 8; ++j) H[j] = j < n ? c[j] : H[j - n] * 2;
+            const changed = ch !== this.chord || barIn === 0, n = s.seven ? 4 : 3, lo = 440 * exp2((s.root + this.lift - 69 - 14 - (s.root > 68 ? 5 : 0)) / 12); this.chord = ch; const c = []; for (let j = 0; j < n; ++j) { let f = this.hz(ch + j * 2, -2); while (f < lo) f *= 2; while (f >= lo * 2) f *= 0.5; c.push(f); } c.sort((a, b) => a - b); for (let j = 0; j < 8; ++j) H[j] = j < n ? c[j] : H[j - n] * 2;
             if (s.pad >= 0 && (changed || !this.pad[0].on)) for (let j = 0; j < n; ++j) this.play(this.pad[j], s.pad, H[j], sec * 16.5, 0.8, this.pad[j].on);
         }
-        const fill = barIn === 7 && i >= 8, cut = fill && s.fill === 2 && i >= 12, drumsOn = q.lane[LK].length > 0 || q.lane[LS].length > 0; let c = cell(LK), kick = c.kind === 2 && !(fill && s.fill === 0) && !cut; if (fill && s.fill === 3 && (i === 8 || i === 10 || i >= 12)) kick = true; if (kick) { hit(this.kick, 1); this.duck = 1; }
+        const fill = barIn === 7 && i >= 8, cut = hush || fill && s.fill === 2 && i >= 12, drumsOn = q.lane[LK].length > 0 || q.lane[LS].length > 0; let c; const kick = kickCell(s, q, barIn, i) && !cut && !(roll && to <= 4) || hitNow; if (kick) { hit(this.kick, 1); this.duck = 1; }
         if ((c = cell(LS)).kind === 2 && !cut) hit(this.snare, loud(c)); if ((c = cell(LT)).kind === 2 && !cut) hit(this.clap, loud(c));
-        if (fill && drumsOn) { if (s.fill === 0) hit(this.snare, 0.35 + 0.09 * (i - 8)); if (s.fill === 1 && (i === 8 || i === 10 || i >= 12)) { hit(this.perc, 1.2, 1.5 - 0.1 * (i - 8)); this.perc.k = 2; } if (s.fill === 2 && i === 12) hit(this.snare, 1.2); if (s.fill === 3 && (i & 3) === 2) hit(this.snare, 0.9); } else if (barIn === 3 && i >= 14 && heat >= 2 && drumsOn) hit(this.snare, 0.4 + 0.2 * (i - 14));
-        if ((c = cell(LH)).kind === 2 && !cut) { hit(this.hat, loud(c) * ((i & 3) === 0 ? 0.8 : (i & 3) === 2 ? 1 : 0.6)); this.opn.t = Math.max(this.opn.t, 5); } else if (heat >= 5 && !cut) hit(this.hat, 0.32);
-        if (heat >= 1 && (c = cell(LO)).kind === 2 && !cut) hit(this.opn, loud(c)); if (heat >= 1 && !fill && (c = cell(LP)).kind === 2) { hit(this.perc, 0.8, c.v < 10 ? exp2((c.v - 5) / 6) : 1); this.perc.k = kit.perc; }
-        if (at === 0 && k > 0) hit(this.crash, 1); if (at === 96 && heat >= 1) { hit(this.rise, 1); this.rise.p = sec * 32; }
+        if (fill && drumsOn) { if (s.fill === 0) hit(this.snare, 0.35 + 0.09 * (i - 8)); if (s.fill === 1 && (i === 8 || i === 10 || i >= 12)) { hit(this.perc, 1.2, 1.5 - 0.1 * (i - 8)); this.perc.k = 2; } if (s.fill === 2 && i === 12) hit(this.snare, 1.2); if (s.fill === 3 && (i & 3) === 2) hit(this.snare, 0.9); } else if (barIn === 3 && i >= 14 && drumsOn) hit(this.snare, 0.4 + 0.2 * (i - 14));
+        if ((c = cell(LH)).kind === 2 && !cut) { hit(this.hat, loud(c) * ((i & 3) === 0 ? 0.8 : (i & 3) === 2 ? 1 : 0.6)); this.opn.t = Math.max(this.opn.t, 5); } else if (heat >= 3 && !cut) hit(this.hat, 0.32);
+        if ((c = cell(LO)).kind === 2 && !cut) hit(this.opn, loud(c)); if (!fill && (c = cell(LP)).kind === 2) { hit(this.perc, 0.8, c.v < 10 ? exp2((c.v - 5) / 6) : 1); this.perc.k = kit.perc; }
+        if (at === 0 && k > 0 && !hitNow) hit(this.crash, 1); if (at === 96 && to > 48) { hit(this.rise, 1); this.rise.p = sec * 32; }
         if ((c = cell(LB)).kind === 2 && !cut) { let f = this.hz(ch + (c.v < 20 ? c.v : 1) - 1, -3, c.sharp); while (f < 53) f *= 2; this.play(this.bass, s.bass, f, sec * (length(LB) - 0.14), 1, c.slide); }
-        if ((c = cell(LA)).kind === 2 && s.keys >= 0) { const len = sec * (length(LA) - 0.2), ex = kPatch[s.keys].extra; if (ex & CHIP) this.play(this.keys[0], s.keys, H[0], len, 1, false); else if (c.v >= 60) { for (let n = 0; n < (ex & FIFTH ? 1 : s.seven ? 4 : 3); ++n) { let f = H[n]; if (ex & FIFTH) { f = this.hz(ch, -2); if (f < 110) f *= 2; } this.play(this.keys[n], s.keys, f, len, c.v === 100 ? 1.1 : 0.9, false); } } else this.play(this.keys[this.keyAt++ & 3], s.keys, H[c.v - 1 & 7] * 2, sec * 1.6, 1.05, false); }
-        c = cell(LL); if (c.kind === 2) { const n = length(LL); this.play(this.lead, s.lead, this.hz(c.v, 0, c.sharp), sec * (n - (n > 1 ? 0.15 : 0.22)), (i & 3) === 0 ? 1 : 0.88, c.slide); if (second && !q.lane[LM].length && heat >= 1) { let d = c.v + 2; for (let g = 0; g < 3; ++g) { const o = ((d - ch) % 7 + 7) % 7; if (o === 0 || o === 2 || o === 4) break; ++d; } this.play(this.alt, s.alt, this.hz(d, 0), sec * (n - 0.2), 0.62, c.slide); } }
+        if ((c = cell(LA)).kind === 2 && s.keys >= 0 && !hush) { const len = sec * (length(LA) - 0.2), ex = kPatch[s.keys].extra; if (ex & CHIP) this.play(this.keys[0], s.keys, H[0], len, 1, false); else if (c.v >= 60) { for (let n = 0; n < (ex & FIFTH ? 1 : s.seven ? 4 : 3); ++n) { let f = H[n]; if (ex & FIFTH) { f = this.hz(ch, -2); if (f < 110) f *= 2; } this.play(this.keys[n], s.keys, f, len, c.v === 100 ? 1.1 : 0.9, false); } } else this.play(this.keys[this.keyAt++ & 3], s.keys, H[c.v - 1 & 7] * 2, sec * 1.6, 1.05, false); }
+        c = cell(LL); if (c.kind === 2) { const n = length(LL); this.play(this.lead, s.lead, this.hz(c.v, 0, c.sharp), sec * (n - (n > 1 ? 0.15 : 0.22)), (i & 3) === 0 ? 1 : 0.88, c.slide); if (second && !q.lane[LM].length) { let d = c.v + 2; for (let g = 0; g < 3; ++g) { const o = ((d - ch) % 7 + 7) % 7; if (o === 0 || o === 2 || o === 4) break; ++d; } this.play(this.alt, s.alt, this.hz(d, 0), sec * (n - 0.2), 0.62, c.slide); } else if (!q.lane[LM].length) this.play(this.alt, s.alt, this.hz(c.v, 1, c.sharp), sec * (n - 0.3), 0.42, c.slide); }
         if ((c = cell(LM)).kind === 2) this.play(this.alt, s.alt, this.hz(c.v, 0, c.sharp), sec * (length(LM) - 0.2), q.lane[LL].length ? 0.8 : 1.12, c.slide);
     }
     voice(v, patch, key, level, pan, dk, bright) {
@@ -144,6 +130,7 @@ class Band {
             case 2: h.ph += (112 + 90 * exp(-t * 26)) * h.p * DT; x = (sin1(h.ph) + this.noise() * 0.12 * exp(-t * 40)) * exp(-t * 9); break; case 3: h.ph += 1720 * h.p * DT; x = (sin1(h.ph) + 0.6 * sin1(h.ph * 0.53)) * exp(-t * 90) * 0.9; break;
             case 4: { h.ph += 610 * h.p * DT; let m = 0; for (let j = 0; j < 3; ++j) m += sin1(h.ph * RM[j] + 0.6 * sin1(h.ph * 2.77)); x = m * 0.26 * exp(-t * 15); break; } case 5: h.ph += (240 + 190 * exp(-t * 48)) * h.p * DT; x = (sin1(h.ph) + 0.35 * sin1(h.ph * 2.2) * exp(-t * 50)) * exp(-t * 15) + this.noise() * exp(-t * 160) * 0.25; break;
             default: h.y += (this.noise() - h.y) * 0.5; x = (this.noise() - h.y) * sat(t * 130) * exp(-t * 34) * 0.55; } x *= h.vel * 0.40; L[i] += x; R[i] += x * 0.75; r0[i] += x * 0.3; r1[i] += x * 0.4; e1[i] += x * 0.12; } h.t += BT; }
+        h = this.boom; if (h.t < 1.6 && h.vel) { for (let i = 0; i < BLK; ++i) { const t = h.t + i * DT; h.ph += (34 + 130 * exp(-t * 9)) * DT; h.y += (this.noise() - h.y) * (0.03 + 0.5 * exp(-t * 14)); const x = limit(sin1(h.ph) * exp(-t * 2.6) * 1.8) * 0.55 + h.y * exp(-t * 5) * 0.42; L[i] += x; R[i] += x; r0[i] += x * 0.25; r1[i] += x * 0.25; } h.t += BT; }
         h = this.rise; if (h.t < h.p && h.vel) { const q = h.t / h.p, F = filter(500 * exp2(q * 3.6), 0.55); if (h.t === 0) h.x = h.y = 0; for (let i = 0; i < BLK; ++i) { const x = this.band(h, F, this.noise()) * q * q * 0.34; L[i] += x * (1 - 0.4 * q); R[i] += x * (0.6 + 0.4 * q); r0[i] += x * 0.4; } h.t += BT; }
     }
     render(L, R, key, rate, heat, drop) {
@@ -162,12 +149,12 @@ class Band {
 
 const UP = [1, 1.125, 1.25, 1.5, 1.6875], ST = [1, 1.25, 1.5, 2, 2.5], BE = [1, 1.5, 2, 3, 4, 6], sfxL = new Float64Array(BLK), sfxR = new Float64Array(BLK), mL = new Float64Array(BLK), mR = new Float64Array(BLK);
 export class Synth {
-    constructor() { this.band = [new Band(), new Band()]; for (const b of this.band) b.start(songs[0], 108, 0); this.cur = 0; this.next = null; this.shots = []; this.ns = 0x2545F491; this.lp = [0, 0, 0, 0]; this.openNow = 1; this.mg = 0; this.brake = 1; this.graze = 0; this.oldRate = this.oldKey = 1; this.musicGain = 0.7; this.sfxGain = 0.8; this.open = 1; this.speed = 1; this.intensity = 0; this.playing = this.braking = false; this.ease = 0.0008; }
-    get beat() { return this.next ? this.next.beat : this.band[this.cur].beat; } get bpm() { return this.next ? this.next.bpm : this.band[this.cur].bpm; } seek(b) { if (this.next) this.next.beat = b; else this.band[this.cur].seek(b); }
-    track(level, bpm, beat, fade) { this.next = { song: songFor(level), bpm, beat, fade: Math.max(0.02, fade) }; this.playing = true; this.braking = false; this.ease = 0.0008; const o = this.band[this.cur ^ 1]; if (o.gain > 0) { o.goal = 0; o.slope = 25; } }
+    constructor() { this.band = [new Band(), new Band()]; for (const b of this.band) b.start(songs[0], 108, 0, FIRST); this.cur = 0; this.next = null; this.shots = []; this.ns = 0x2545F491; this.lp = [0, 0, 0, 0]; this.openNow = 1; this.mg = 0; this.brake = 1; this.graze = 0; this.oldRate = this.oldKey = 1; this.musicGain = 0.7; this.sfxGain = 0.8; this.open = 1; this.speed = 1; this.intensity = 0; this.playing = this.braking = false; this.ease = 0.0008; }
+    set cues(c) { if (this.next) this.next.cues = c; else this.band[this.cur].cues = c; } get beat() { return this.next ? this.next.beat : this.band[this.cur].beat; } get bpm() { return this.next ? this.next.bpm : this.band[this.cur].bpm; } seek(b) { if (this.next) this.next.beat = b; else this.band[this.cur].seek(b); }
+    track(level, bpm, beat, fade, cues) { this.next = { song: pickSong(level), bpm, beat, cues, fade: Math.max(0.02, fade) }; this.playing = true; this.braking = false; this.ease = 0.0008; const o = this.band[this.cur ^ 1]; if (o.gain > 0) { o.goal = 0; o.slope = 25; } }
     trigger(k, v) { if (k === 5) v = this.graze = Math.min(this.graze + 1, 9); if (this.shots.length >= 14) this.shots.shift(); this.shots.push({ k, t: 0, v, ph: 0, ph2: 0, lp: 0 }); }
     noise() { let n = this.ns; n ^= n << 13; n ^= n >>> 17; n ^= n << 5; this.ns = n; return n * 4.656612e-10; }
-    note(d) { const s = this.band[this.cur].song, o = floor(d / 7); return 440 * exp2((s.root - 69 + 12 * o + kScale[s.scale][d - o * 7]) / 12); }
+    note(d) { const s = this.band[this.cur].song, o = floor(d / 7); return 440 * exp2((s.root + this.band[this.cur].lift - 69 + 12 * o + kScale[s.scale][d - o * 7]) / 12); }
     sfx() {
         this.graze = Math.max(0, this.graze - BT * 1.1); let base = this.note(0); while (base > 520) base *= 0.5; while (base < 260) base *= 2; let keep = 0;
         for (const s of this.shots) {
@@ -184,7 +171,7 @@ export class Synth {
     render(out, frames) {
         for (let at = 0; at + BLK <= frames; at += BLK) {
             mL.fill(0); mR.fill(0); sfxL.fill(0); sfxR.fill(0); const want = this.playing ? this.musicGain : 0, quiet = want <= 0.001 && this.mg < 0.0015, rate = () => this.speed * this.brake, key = () => this.braking || this.brake < 0.97 ? 0.25 + 0.75 * this.brake : 0.55 + 0.45 * Math.min(1.2, this.speed); let n = this.next;
-            if (n && (quiet || this.band[this.cur ^ 1].gain <= 0.001)) { this.oldRate = rate(); this.oldKey = key(); this.brake = 1; const a = this.band[this.cur], b = this.band[this.cur ^ 1]; a.goal = 0; a.slope = 1.4 / n.fade; b.start(n.song, n.bpm, n.beat); b.gain = 0; b.goal = 1; b.slope = 1 / n.fade; this.cur ^= 1; this.next = n = null; }
+            if (n && (quiet || this.band[this.cur ^ 1].gain <= 0.001)) { this.oldRate = rate(); this.oldKey = key(); this.brake = 1; const a = this.band[this.cur], b = this.band[this.cur ^ 1]; a.goal = 0; a.slope = 1.4 / n.fade; b.start(n.song, n.bpm, n.beat, n.cues); b.gain = 0; b.goal = 1; b.slope = 1 / n.fade; this.cur ^= 1; this.next = n = null; }
             if (!quiet) { if (!n) this.brake += ((this.braking ? 0 : 1) - this.brake) * (this.braking ? 0.0019 : 0.06); this.band[this.cur].render(mL, mR, key(), rate(), this.intensity, this.braking && this.brake < 0.3); const o = this.band[this.cur ^ 1]; if (o.gain > 0.0005) o.render(mL, mR, this.oldKey, Math.max(0.02, this.oldRate), 2, this.oldRate < 0.3); }
             if (this.shots.length || this.graze > 0) this.sfx(); const q = this.lp, mg = 1.15;
             for (let i = 0; i < BLK; ++i) { this.openNow += (this.open - this.openNow) * 0.00012; this.mg += (want - this.mg) * this.ease; let l = mL[i], r = mR[i]; const w0 = this.openNow; if (w0 < 0.985) { const f = Math.min(0.95, 2 * Math.sin(PI * Math.min(140 * exp2(w0 * 7.1), 9000) * DT)), w = sat((w0 - 0.9) * 10); q[0] += (l - q[0]) * f; q[1] += (r - q[1]) * f; q[2] += (q[0] - q[2]) * f; q[3] += (q[1] - q[3]) * f; l = mix(q[2], l, w); r = mix(q[3], r, w); } else { q[0] = q[2] = l; q[1] = q[3] = r; }

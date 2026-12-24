@@ -35,7 +35,7 @@ Game::Game(Renderer& r, Sound& s, std::string dir, std::vector<std::string> root
 }
 Game::~Game() { save(); }
 
-#define APO_FIELDS(X) X(fps) X(scale) X(smoothing) X(glow) X(depth) X(backdrop) X(particles) X(hdr) X(trip) X(spin) X(tilt) X(pulse) X(drift) X(warp) X(shake) X(flash) X(echo) X(split) X(kaleido) \
+#define APO_FIELDS(X) X(fps) X(scale) X(smoothing) X(glow) X(depth) X(backdrop) X(particles) X(hdr) X(trip) X(spin) X(tilt) X(field) X(pulse) X(drift) X(warp) X(shake) X(flash) X(echo) X(split) X(kaleido) \
     X(flare) X(trail) X(banners) X(demo) X(liveMusic) X(replays) X(stats) X(speed) X(practice) X(contrast) X(music) X(sfx) X(packMusic) X(welcomed)
 
 void Game::save() {
@@ -77,7 +77,7 @@ bool Game::packSong(const std::string& id, double at, uint64_t seed) {
 void Game::music(float fade, uint64_t seed) {
     songWait_ = 0; if (!sim_) return; if (const PackDirector* p = packDir()) if (packSong(p->musicId, -1, seed)) return;
     float bpm = sim_->dir->bpm(*sim_); std::string id = def() ? def()->id : lib.levels[(size_t)simLv_].id, key = id + " " + num(bpm, 1); double now = sim_->musicSeconds(def()) * bpm / 60;
-    if (mode_ == Mode::Demo && key == song_) { songOff_ = songAt_ - now; return; } song_ = key; songOff_ = 0; songBpm_ = bpm; songAt_ = now; snd_.music(id, bpm, now, fade);
+    if (mode_ == Mode::Demo && key == song_) { songOff_ = songAt_ - now; return; } song_ = key; songOff_ = 0; songBpm_ = bpm; songAt_ = now; snd_.music(id, bpm, now, fade, cues_);
 }
 
 void Game::build(Mode m, uint64_t seed) {
@@ -86,7 +86,23 @@ void Game::build(Mode m, uint64_t seed) {
     view_.start(def()); bot_.reset(); sim_ = std::make_unique<Sim>(std::move(d), seed, dm, set.practice && m == Mode::Run); sim_->begin(); view_.start(def()); acc_ = 0; playAt_ = 0; lastBits_ = 0; swapBuf_ = 0; flare_ = flareOn_ = 0; ramp_ = 1; bannerT_ = 9; titleT_ = 0; newBest_ = beatBest_ = false; deadT_ = 0; queue_.clear();
     unscored_ = set.practice || set.speed > 0 || autoplay; if (m == Mode::Run) { tape_ = {}; tape_.key = recordKey(); tape_.seed = seed; tape_.difficulty = dm; auto i = rec_.find(tape_.key); bestBefore_ = i == rec_.end() ? 0 : i->second.best; }
     if (!sim_->dir->error.empty()) toast("This level's script stopped: " + sim_->dir->error);
-    if (m != Mode::Demo || was != Mode::Demo) { song_.clear(); songWait_ = 0; } if (songWait_ <= 0) music(m != Mode::Demo ? 0.12f : was != Mode::Demo ? 0.9f : 1.2f, seed);
+    plan(); if (m != Mode::Demo || was != Mode::Demo) { song_.clear(); songWait_ = 0; } if (songWait_ <= 0) music(m != Mode::Demo ? 0.12f : was != Mode::Demo ? 0.9f : 1.2f, seed);
+}
+// When the song changes part. Apothem levels evolve at fixed times, so the whole run is known from the start; Open Hexagon levels are looked at as they go.
+// Every run starts on a different part of the song, already at full strength.
+void Game::plan() {
+    tune_ = &songFor(def() ? def()->id : lib.levels[(size_t)simLv_].id); const int n = std::max(1, (int)tune_->parts.size()); const bool demo = mode_ == Mode::Demo; const int p = demo ? 0 : (int)(freshSeed() % (uint64_t)n); cues_ = {Cue{0, p, 0}}; said_ = 0; if (demo || !set.liveMusic) return;
+    if (def()) { const double bps = sim_->dir->bpm(*sim_) / 60; for (int i = 1; i < kStages; ++i) cues_.push_back({(double)std::lround(kStageAt[i] * bps), (p + i) % n, i}); }
+}
+// How many times an Open Hexagon level has evolved, and the seconds to the next one. Levels that hurry count every second step; levels that never change get one every 15 seconds.
+Game::Steps Game::steps() const {
+    const Sim& s = *sim_; const LevelState& l = s.ls; const int inc = l.currentIncrements; const float t = (float)s.seconds(); if (l.incEnabled && l.incTime <= 30) { const int e = l.incTime < 8 ? 2 : 1; return {inc / e, l.incTime * (float)(e - inc % e) - (float)(s.incClock / 60)}; }
+    if (l.incEnabled || !inc) return {(int)(t / 15), 15 - std::fmod(t, 15.f)}; return {inc, 99};
+}
+void Game::follow(double beat, float bpm) {
+    if (sim_->dead) return; const int n = std::max(1, (int)tune_->parts.size()), p = cues_[0].part, now = levelOf(cues_, beat); const Cue at = cues_.back(); auto make = [&](int lv, double b) { return Cue{b, (p + lv) % n, lv}; }; const Steps q = steps();
+    if (q.n > now && !(at.lv >= q.n && at.beat <= beat + 1.5)) { std::erase_if(cues_, [&](const Cue& c) { return c.beat > beat; }); cues_.push_back(make(q.n, std::ceil(beat))); return; }
+    if (q.left > 7 || q.n < now) return; const double b = std::round(beat + std::max(0.f, q.left) * bpm / 60); if (at.lv <= q.n && at.beat <= beat) { if (b > beat) cues_.push_back(make(q.n + 1, b)); } else if (at.lv == q.n + 1 && b > beat && std::abs(at.beat - b) > 1.01) cues_.back() = make(q.n + 1, b);
 }
 void Game::demo() { build(Mode::Demo, freshSeed() % 100000 + 1); iris_ = set.demo ? 0.0f : 1; }
 void Game::preview() { wait_ = 0; demo(); }
@@ -182,23 +198,22 @@ void Game::update(double now) {
             s.step(in);
             for (size_t e = 0; e < s.events.size(); ++e) { Event ev = s.events[e]; view_.event(ev, s, set); const bool loud = mode_ != Mode::Demo;
                 switch (ev.type) {
-                    case Event::Sound: if (loud) beep(ev.sfx, ev.value); break;
-                    case Event::StageUp: if (loud) { banner_ = ev.text + ((int)ev.value == kClearStage ? "   CLEAR" : ""); bannerT_ = 0; } break;
+                    case Event::Sound: if (loud && ev.sfx != Sfx::Stage) beep(ev.sfx, ev.value); break;
                     case Event::Graze: if (loud) { beep(Sfx::Graze); if (set.flare) flare_ = std::min(1.f, flare_ + 0.07f + 0.10f * ev.value); } break;
                     case Event::Music: packSong(ev.text, std::max(0.f, ev.value), 0); break;
                     case Event::Death: deadT_ = 0; break;
                     default: break; } }
             s.events.clear();
-            if (run && !beatBest_ && !unscored_ && bestBefore_ > 0 && s.score() > bestBefore_ && !s.dead) { beatBest_ = true; beep(Sfx::Best); banner_ = "NEW BEST"; bannerT_ = 0; }
+            if (run && !beatBest_ && !unscored_ && bestBefore_ > 0 && s.score() > bestBefore_ && !s.dead) { beatBest_ = true; beep(Sfx::Best); banner_ = "NEW BEST"; bannerSub_.clear(); bannerT_ = 0; }
             if (!s.dir->error.empty() && toastT_ > 6) toast("This level's script stopped: " + s.dir->error);
         }
         if (s.dead && screen == Screen::Play) ended();
-        Settings v = set; if (screen == Screen::Menu) v.trip = std::min(v.trip, 0.8f); view_.update(s, v, def(), dt, (float)acc_);
-        view_.look.flare = run && set.flare && def() ? flare_ : 0; view_.look.flareOn = flareOn_;
-        float bpm = s.dir->bpm(s), pr = def() ? rate : rate * s.ls.musicPitch; double beat = s.musicSeconds(def()) * bpm / 60; int heat = def() ? s.stage : std::min(7, 2 + (int)(s.seconds() / 9)); if (!set.liveMusic) heat = 7;
-        const bool menu = mode_ == Mode::Demo, waiting = menu && songWait_ > 0; if (menu) beat += songOff_; if (waiting) songAt_ += dt * songBpm_ / 60; else songAt_ = beat;
-        // The menu plays a softer, slightly closed version, and dips a little more while you flick through levels.
-        snd_.sync(waiting ? kFree : beat, menu ? 1 : pr, menu ? std::max(2, std::min(heat, 4)) : heat, menu ? (waiting ? 0.58f : 0.76f) : mix(1, 0.62f, flareOn_), s.dead && !menu);
+        const bool menu = mode_ == Mode::Demo, waiting = menu && songWait_ > 0; float bpm = s.dir->bpm(s), pr = def() ? rate : rate * s.ls.musicPitch; double beat = s.musicSeconds(def()) * bpm / 60; if (menu) beat += songOff_; if (waiting) songAt_ += dt * songBpm_ / 60; else songAt_ = beat;
+        if (!def() && !menu && set.liveMusic) follow(beat, bpm); const int lv = menu || !set.liveMusic ? def() ? s.stage : steps().n : levelOf(cues_, beat);
+        if (!menu && lv > said_ && !s.dead) { static const char* word[] = {"", "OPENING", "WIDER", "BRIGHTER", "BURNING", "CLEAR", "BLINDING", "WIDE OPEN"}; said_ = lv; beep(Sfx::Stage, (float)lv); banner_ = def() ? kStageNames[lv] : "LEVEL " + std::to_string(lv + 1); bannerSub_ = def() ? word[lv] : ""; bannerT_ = 0; }
+        Settings v = set; if (screen == Screen::Menu) v.trip = std::min(v.trip, 0.8f); view_.update(s, v, def(), dt, (float)acc_, {tune_, beat, &cues_, lv}); view_.look.flare = run && set.flare && def() ? flare_ : 0; view_.look.flareOn = flareOn_;
+        // The menu plays a slightly closed version, and dips a little more while you flick through levels.
+        snd_.sync(waiting ? kFree : beat, menu ? 1 : pr, set.liveMusic ? std::min(7, 1 + lv) : 7, menu ? (waiting ? 0.70f : 0.90f) : mix(1, 0.62f, flareOn_), s.dead && !menu, cues_);
     }
     if (screen == Screen::Paused || (mode_ == Mode::Demo && !set.demo)) snd_.stop();
 }
@@ -227,7 +242,7 @@ void Game::draw() {
     bool world = sim_ != nullptr; Look k = view_.look; float shade = 0;
     if (screen == Screen::Menu || screen == Screen::Welcome || screen == Screen::Options) { k.shake.x += W * (screen == Screen::Welcome ? 0.f : 0.17f) * kViewHeight / 720; k.shake.y += screen == Screen::Welcome ? 0 : 34; if (screen == Screen::Menu) k.zoom *= 0.96f; }
     float ox = 0; if (screen == Screen::Welcome) {       // the title's O is the level itself
-        float a = r_.measure(Font::Display, 118, "AP", 22), b = r_.measure(Font::Display, 118, "THEM", 22), o = 130; ox = W / 2 - (a + o + b) / 2 + a + o / 2; k.shake = {(ox - W / 2) * kViewHeight / 720, (158 - 360) * kViewHeight / 720.f}; k.zoom = 0.92f * (1 + (k.zoom - 1) * 0.6f); k.tiltX *= 0.4f; k.tiltY *= 0.4f; titleO_ = ox; }
+        float a = r_.measure(Font::Display, 118, "AP", 22), b = r_.measure(Font::Display, 118, "THEM", 22), o = 130; ox = W / 2 - (a + o + b) / 2 + a + o / 2; k.shake = {(ox - W / 2) * kViewHeight / 720, (158 - 360) * kViewHeight / 720.f}; k.zoom = 0.92f * (1 + (k.zoom - 1) * 0.6f); k.pitch *= 0.5f; k.bowl *= 0.5f; k.twist *= 0.5f; titleO_ = ox; }
     if (world) r_.world(*sim_, k, v);
     // Flashes are drawn on top, limited, and can be turned off.
     if (sim_ && set.flash) { float f = def() ? (sim_->dead ? sat(1 - deadT_ / 0.22f) * 0.55f : 0) : std::min(0.6f, sim_->flash / 255 * 0.8f); if (mode_ == Mode::Demo) f *= 0.3f; if (f > 0.004f) r_.rect(0, 0, W, 720, sim_->flashCol.alpha(f)); }
@@ -251,7 +266,9 @@ void Game::drawHud() {
     if (bestBefore_ > 0 && mode_ == Mode::Run) say(Font::Label, 14, M, 108, beatBest_ ? "NEW BEST" : "BEST " + clock(bestBefore_), beatBest_ ? ac : ink(0.6f), 0, 0.6f, true);
     if (mode_ == Mode::Watch) say(Font::Label, 14, W - M, 690, "REPLAY   Space to leave", ink(0.75f), 1, 0.6f); else if (s.practice) say(Font::Label, 14, W - M, 690, "PRACTICE   not scored", ink(0.75f), 1, 0.6f); else if (set.speed) say(Font::Label, 14, W - M, 690, num(set.speedFactor() * 100, 0) + " % SPEED   not scored", ink(0.75f), 1, 0.6f);
     if (titleT_ < 2.6f && mode_ == Mode::Run) { float a = sat((2.6f - titleT_) * 1.6f); const char* tip = def() ? (def()->mods & Blinks ? "Space jumps to the far side" : titleT_ < 9 && set.flare && rec_[tape_.key].runs < 4 ? "Close calls charge the ring. Hold ↓ to slow time." : def()->line) : ""; say(Font::Display, 40, W / 2, 640, def() ? def()->name : lib.levels[(size_t)simLv_].name, ink(a), 0.5f, 3); if (*tip) say(Font::Label, 16, W / 2, 668, tip, ink(a * 0.75f), 0.5f); }
-    if (set.banners && bannerT_ < 1.25f) { float a = sat((1.25f - bannerT_) * 2.4f), in = 1 - std::exp(-bannerT_ * 14); say(Font::Display, 78, W / 2, 178 - 12 * (1 - in), banner_, mixc(kInk, ac, 0.35f).alpha(a), 0.5f, 2 + 26 * (1 - in)); }
+    if (set.banners && bannerT_ < 1.5f) {              // slams in, holds, and flies past
+        const float t = bannerT_, a = sat(t * 9) * sat((1.5f - t) * 2.6f), z = t < 0.14f ? mix(2.6f, 0.94f, 1 - (1 - t / 0.14f) * (1 - t / 0.14f)) : t < 0.24f ? mix(0.94f, 1, (t - 0.14f) / 0.10f) : t < 1.05f ? 1 + 0.03f * (t - 0.24f) : mix(1.024f, 1.5f, (t - 1.05f) / 0.45f * (t - 1.05f) / 0.45f), y = def() ? 178 : 612;       // Open Hexagon levels write their own words at the top
+        say(Font::Display, 132 * z, W / 2, y + 132 * (z - 1) * 0.35f, banner_, mixc(kInk, ac, 0.2f).alpha(a), 0.5f, 2); if (!bannerSub_.empty()) say(Font::Display, 34, W / 2, y + 44, bannerSub_, ac.alpha(a * sat((t - 0.05f) * 6)), 0.5f, 11 + 26 * std::exp(-t * 11)); }
     if (!s.message.empty() && !def()) { std::istringstream i(s.message); std::string l; float y = 176; while (std::getline(i, l) && y < 330) { float w = r_.measure(Font::Display, 42, l, 1), z = w > W - 120 ? 42 * (W - 120) / w : 42; say(Font::Display, z, W / 2, y, l, kInk, 0.5f, 1); y += z * 1.08f; } }
 }
 
@@ -315,7 +332,7 @@ void Game::preset(Settings& s, int w) {
     Settings d; auto keep = s; s = d; s.welcomed = keep.welcomed; s.music = keep.music; s.sfx = keep.sfx; s.packMusic = keep.packMusic; s.speed = keep.speed; s.practice = keep.practice; s.contrast = keep.contrast; s.flare = keep.flare; s.banners = keep.banners; s.liveMusic = keep.liveMusic; s.replays = keep.replays; s.stats = keep.stats;
     if (w == 0) { s.fps = 2; s.scale = 1; s.glow = false; s.backdrop = 1; s.particles = false; s.demo = false; s.warp = false; }
     if (w == 2) { s.trip = 1; s.echo = s.split = true; s.hdr = true; }
-    if (w == 3) { s.trip = 0.2f; s.flash = s.shake = s.tilt = s.warp = s.pulse = false; s.backdrop = 1; }
+    if (w == 3) { s.trip = 0.2f; s.flash = s.shake = s.tilt = s.field = s.warp = s.pulse = false; s.backdrop = 1; }
 }
 int Game::presetOf() const { for (int i = 0; i < 4; ++i) { Settings s = set; preset(s, i); bool same = true;
 #define X(n) same = same && s.n == set.n;
@@ -332,9 +349,9 @@ void Game::buildSections() {
             pick("Frame rate", "The most frames drawn each second while playing. Menus always use 60.", &S::fps, {"As fast as the screen", "Up to 120", "Up to 60"}), pick("Resolution", "Lower values draw fewer pixels and scale them up.", &S::scale, {"Full", "Three quarters", "Half"}),
             onoff("Edge smoothing", "Smooths jagged edges. Uses no extra memory on Apple chips.", &S::smoothing), onoff("Glow", "Soft light around walls, sparks and the player.", &S::glow), onoff("Depth", "Raised walls here, stacked layers in Open Hexagon levels.", &S::depth),
             pick("Background", "Living adds bending light and beat rings. This is the heaviest effect.", &S::backdrop, {"Black", "Plain", "Living"}), onoff("Particles", "Sparks on close calls, new stops and the end of a run.", &S::particles), onoff("HDR highlights", "Brighter wall edges on displays that support it.", &S::hdr)}},
-        {"TRIP", {slide("Strength", "Scales every effect on this page together. At 0 the room holds still.", &S::trip), onoff("Spinning room", "The whole room turns.", &S::spin), onoff("Tilting room", "The room leans in depth.", &S::tilt), onoff("Beat zoom", "Everything breathes with the music.", &S::pulse), onoff("Colour drift", "Colours slowly travel round the wheel.", &S::drift), onoff("Ripple", "The background bends like water.", &S::warp), onoff("Shake", "Jolts on new stops and at the end of a run.", &S::shake), onoff("Flashes", "Full-screen flashes. Turn off if flashing light affects you.", &S::flash),
+        {"TRIP", {slide("Strength", "Scales every effect on this page together. At 0 the room holds still.", &S::trip), onoff("Spinning room", "The whole room turns.", &S::spin), onoff("Circling camera", "The view leans over and circles the room. Leans further as a level evolves.", &S::tilt), onoff("Bending field", "The floor and walls sink into tunnels, swell into domes and ripple on the beat.", &S::field), onoff("Move to the music", "Drums, bass and melody drive the light, the walls and the camera.", &S::pulse), onoff("Colour changes", "New colours each time a level evolves.", &S::drift), onoff("Ripple", "The background bends like water.", &S::warp), onoff("Shake", "Jolts when a level evolves and at the end of a run.", &S::shake), onoff("Flashes", "Bright flashes on the beat and when a level evolves. Turn off if flashing light affects you.", &S::flash),
             onoff("Light trails", "", &S::echo), onoff("Colour split", "", &S::split), onoff("Kaleidoscope", "", &S::kaleido)}},
-        {"EXTRAS", {onoff("Slow time", "Passing close to a wall charges a ring. Hold ↓ to spend it. Apothem levels only.", &S::flare), onoff("Player trail", "A streak of light behind the player.", &S::trail), onoff("Banners", "Names each new stop as you reach it.", &S::banners), onoff("Live menu", "Plays the chosen level behind the menu. Off saves power.", &S::demo), onoff("Growing music", "Adds instruments as you last longer. Off plays them all from the start.", &S::liveMusic), onoff("Replays", "Keeps your last run and your best run on each level. About 2 KB each.", &S::replays), onoff("Performance readout", "Shows frame rate, graphics time and memory in the corner.", &S::stats),
+        {"EXTRAS", {onoff("Slow time", "Passing close to a wall charges a ring. Hold ↓ to spend it. Apothem levels only.", &S::flare), onoff("Player trail", "A streak of light behind the player.", &S::trail), onoff("Call-outs", "Names each evolution as it lands.", &S::banners), onoff("Live menu", "Plays the chosen level behind the menu. Off saves power.", &S::demo), onoff("Evolving music", "The song builds, drops and climbs a key each time the level evolves.", &S::liveMusic), onoff("Replays", "Keeps your last run and your best run on each level. About 2 KB each.", &S::replays), onoff("Performance readout", "Shows frame rate, graphics time and memory in the corner.", &S::stats),
             {"Open Hexagon packs", "Put your own packs, with their music, in this folder and reopen the game.", [](const S&) { return std::string("Show folder"); }, [this](S&, int) { request = "packs"; }, nullptr}}},
         {"ASSIST", {pick("Game speed", "Slower runs are not scored.", &S::speed, {"100 %", "90 %", "80 %", "70 %", "60 %"}), onoff("Practice", "Walls pass through you. Runs are not scored.", &S::practice), onoff("High contrast", "White walls on black, with a yellow player.", &S::contrast)}},
         {"SOUND", {slide("Music", "Every level has its own song, played live by the game.", &S::music), slide("Effects", "Clicks, close calls and cues.", &S::sfx), onoff("Original music", "Open Hexagon levels use their original songs when you have the files.", &S::packMusic),
@@ -347,7 +364,7 @@ std::vector<std::string> Game::sectionNames() const { std::vector<std::string> v
 void Game::drawOptions() {
     const float W = r_.width(), L = 56, P = 600; Col ac = view_.look.accent; Col z{0.015f, 0.015f, 0.025f, 0.90f}; r_.rect(0, 0, L + P, 720, z); r_.quad({L + P, 0}, {L + P, 720}, {L + P + 120, 720}, {L + P + 120, 0}, z, z.alpha(0));
     r_.text(Font::Display, 34, L, 68, "SETTINGS", kInk, 0, 5); float x = L; for (size_t i = 0; i < sections_.size(); ++i) { const char* n = sections_[i].name; float w = r_.measure(Font::Label, 15, n, 1.2f); bool on = (int)i == section_; r_.text(Font::Label, 15, x, 116, n, on ? kInk : ink(0.5f), 0, 1.2f); if (on) r_.rect(x, 125, w, 2, ac); int k = (int)i; hit(x - 8, 94, w + 16, 38, [this, k] { section_ = k; row_ = 0; beep(Sfx::Select); }); x += w + 28; }
-    auto& rows = sections_[(size_t)section_].rows; float y = 150; const float h = 42; for (size_t i = 0; i < rows.size(); ++i, y += h) {
+    auto& rows = sections_[(size_t)section_].rows; const float h = rows.size() > 11 ? 38 : 42; float y = 150; for (size_t i = 0; i < rows.size(); ++i, y += h) {
         const Row& r = rows[i]; bool on = (int)i == row_; if (on) r_.rect(L - 14, y, P, h - 4, ink(0.10f)); if (on) r_.rect(L - 14, y, 3, h - 4, ac); r_.text(Font::Label, 18, L, y + 25, r.name, on ? kInk : ink(0.78f)); std::string v = r.value(set); bool off = v == "Off"; float vx = L + P - 30;
         if (r.bar) { float f = r.bar(set), bw = 150, bx = vx - 60 - bw; r_.rect(bx, y + 17, bw, 4, ink(0.2f)); r_.rect(bx, y + 17, bw * f, 4, ac); r_.rect(bx + bw * f - 2, y + 11, 4, 16, kInk); }
         else if (v == "On" || off) { float bx = vx - 40; r_.rect(bx, y + 10, 40, 18, off ? ink(0.16f) : ac); r_.rect(off ? bx + 2 : bx + 22, y + 12, 16, 14, off ? ink(0.7f) : Col{0.03f, 0.03f, 0.05f, 1}); vx -= 52; }

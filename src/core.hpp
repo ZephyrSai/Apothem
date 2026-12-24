@@ -89,7 +89,7 @@ struct Settings {
     bool hdr = false;
     // Trippiness
     float trip = 0.7f;        // master
-    bool spin = true, tilt = true, pulse = true, drift = true, warp = true, shake = true, flash = true;
+    bool spin = true, tilt = true, field = true, pulse = true, drift = true, warp = true, shake = true, flash = true;
     bool echo = false, split = false, kaleido = false;
     // Extras
     bool flare = true;        // close calls charge slow time

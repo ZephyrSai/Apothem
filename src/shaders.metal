@@ -11,17 +11,23 @@ struct Uni {
     float sidesA, sidesB, morph, wave;
     float backdrop, dark, player, orbit;
     float flash, gone, beatGap, warp;
-    float groundZ, drift, hdr, waveAmt;
+    float groundZ, drift, hdr, waveAmt, bowl, twist, ripple, phase;
+    float snare, leadAt, leadAmt, burst;
 };
 struct Out { float4 pos [[position]]; half4 c; float2 uv; float2 w; };
 
-static float4 project(float3 p, constant Uni& u, float down) {
-    float2 q = float2(p.x * u.rot.x - p.y * u.rot.y, p.x * u.rot.y + p.y * u.rot.x);
-    q.y = (q.y + down) / u.skew; q += u.shake;
-    float ca = cos(u.tilt.x), sa = sin(u.tilt.x), cb = cos(u.tilt.y), sb = sin(u.tilt.y);
-    float x = q.x * cb + p.z * sb, z1 = -q.x * sb + p.z * cb, y = q.y * ca - z1 * sa, z = q.y * sa + z1 * ca;
-    float D = u.camera, w = max(D - z, 1.0), n = 60, f = D + 3200, s = 2.0 * D / (768.0 * u.zoom);
-    return float4(x * s / u.aspect, -y * s, f / (f - n) * (w - n), w);
+// The field is not a flat sheet: away from the player it sinks into a tunnel or swells into a dome, winds up like a spring, and carries waves on the beat.
+// It follows the shape of the room, so walls and floor bend together. Nothing moves inside the player's ring, so what you see is what you hit.
+static float side(float r, float a, float n) { float h = 3.14159265 / n, d = a + h; d = d - 2 * h * floor(d / (2 * h)) - h; return r * cos(d) / cos(h); }
+static float3 bend(float3 p, constant Uni& u) {
+    float r = length(p.xy); if (r < 95) return p; float a = atan2(p.y, p.x), k = max(mix(side(r, a, u.sidesA), side(r, a, u.sidesB), u.morph) - 95, 0.0), t = u.twist * (r - 95) * 0.001, c = cos(t), s = sin(t);
+    p.xy = float2(p.x * c - p.y * s, p.x * s + p.y * c); p.z -= u.bowl * (u.bowl < 0 ? 500 * (1 - exp(-k / 500)) : 1500 * (1 - exp(-k / 1500))); p.z += u.ripple * sin(k * 0.0125 - u.phase) * min(1.0, k / 170); return p;
+}
+static float4 project(float3 p, constant Uni& u) {
+    p = bend(p, u); float2 q = float2(p.x * u.rot.x - p.y * u.rot.y, p.x * u.rot.y + p.y * u.rot.x) + u.shake;
+    // tilt.x is how far the field leans, tilt.y which way round it leans.
+    float2 d = float2(cos(u.tilt.y), sin(u.tilt.y)); float ca = cos(u.tilt.x), sa = sin(u.tilt.x), l = dot(q, d), z = l * sa + p.z * ca; q += d * (l * ca - p.z * sa - l);
+    float D = u.camera, w = D - z, n = 60, f = D + 16000, s = 2.0 * D / (768.0 * u.zoom); return float4(q.x * s / u.aspect, -q.y * s, f / (f - n) * (w - n), w);
 }
 
 // How brightly a spot is lit when the level is dark: a pool around the core and a beam where the player looks.
@@ -33,7 +39,7 @@ static float lit(float2 w, constant Uni& u) {
 }
 
 vertex Out world_v(uint i [[vertex_id]], const device Vtx* v [[buffer(0)]], constant Uni& u [[buffer(1)]]) {
-    Out o; float3 p = float3(v[i].p); o.pos = project(p, u, 0); o.c = half4(v[i].c); o.uv = float2(v[i].uv); o.w = p.xy; return o;
+    Out o; float3 p = float3(v[i].p); o.pos = project(p, u); o.c = half4(v[i].c); o.uv = float2(v[i].uv); o.w = p.xy; return o;
 }
 fragment half4 solid_f(Out in [[stage_in]], constant Uni& u [[buffer(1)]]) {
     half4 c = in.c; c.rgb *= half(lit(in.w, u)); half g = dot(c.rgb, half3(0.3, 0.59, 0.11)); c.rgb = mix(c.rgb, half3(g) * 0.7h, half(u.gone * 0.75)); return c;
@@ -45,7 +51,7 @@ fragment half4 glow_f(Out in [[stage_in]], constant Uni& u [[buffer(1)]]) {
 // Pack levels stack flat copies of the scene to fake height.
 struct Layer { float4 colour; float count, step, alphaMult, fall; };
 vertex Out layer_v(uint i [[vertex_id]], uint k [[instance_id]], const device Vtx* v [[buffer(0)]], constant Uni& u [[buffer(1)]], constant Layer& l [[buffer(2)]]) {
-    Out o; float n = l.count - 1 - float(k); o.pos = project(float3(v[i].p), u, l.step * (n + 1)); float a = l.colour.a;
+    Out o; float n = l.count - 1 - float(k); float3 p = float3(v[i].p); p.z -= l.step * (n + 1); o.pos = project(p, u); float a = l.colour.a;
     if (l.alphaMult != 0) a = clamp(a / l.alphaMult - n * l.fall / 255.0, 0.0, 1.0);
     o.c = half4(half3(l.colour.rgb), half(a)); o.uv = 0; o.w = 0; return o;
 }
@@ -53,7 +59,8 @@ vertex Out layer_v(uint i [[vertex_id]], uint k [[instance_id]], const device Vt
 // ---- The living floor ----
 struct GOut { float4 pos [[position]]; float2 w; };
 vertex GOut ground_v(uint i [[vertex_id]], constant Uni& u [[buffer(1)]]) {
-    float2 q = float2((i == 1 || i == 2 || i == 4) ? 1 : -1, (i == 2 || i == 4 || i == 5) ? 1 : -1) * 2300; GOut o; o.pos = project(float3(q, u.groundZ), u, 0); o.w = q; return o;
+    uint q = i / 6, j = i % 6, seg = uint(max(u.sidesA, u.sidesB)) * 6; float a = float(q % seg + ((j == 1 || j == 2 || j == 4) ? 1 : 0)) / float(seg) * 6.2831853 + 3.14159265 / u.sidesB, r = 12000 * pow(float(q / seg + ((j == 2 || j == 4 || j == 5) ? 1 : 0)) / 18, 2.8);
+    GOut o; o.w = float2(cos(a), sin(a)) * r; o.pos = project(float3(o.w, u.groundZ), u); return o;
 }
 static float sector(float a, float n, float r) {          // alternating wedges with smooth edges
     float x = a / 6.2831853 * n + 0.5, f = fract(x), id = floor(x); id = id - n * floor(id / n);
@@ -64,7 +71,8 @@ fragment half4 ground_f(GOut in [[stage_in]], constant Uni& u [[buffer(1)]]) {
     float2 w = in.w; float r = length(w), a = atan2(w.y, w.x);
     if (u.warp > 0) { float k = u.warp * 0.05; a += k * sin(r * 0.011 - u.time * 1.1); }
     float s = mix(sector(a, u.sidesA, r), sector(a, u.sidesB, r), u.morph), far = saturate(r / 900.0);
-    float3 base = mix(u.mid.rgb, u.deep.rgb, pow(far, 0.75)); float3 c = base * mix(0.62, 1.0, s);
+    float3 base = mix(u.mid.rgb, u.deep.rgb, pow(far, 0.75)); float3 c = base * (mix(0.62, 1.0, s) + u.trip * (0.95 * u.kick * s + 0.80 * u.snare * (1 - s)) * exp(-r / 1100));
+    { float id = floor(a / 6.2831853 * u.sidesB + 0.5); id -= u.sidesB * floor(id / u.sidesB); float lead = u.leadAt - u.sidesB * floor(u.leadAt / u.sidesB); if (abs(id - lead) < 0.5) c += u.accent.rgb * u.leadAmt * 0.34 * u.trip * smoothstep(60.0, 260.0, r) * exp(-r / 700); }
     if (u.backdrop < 0.5) return half4(half3(base * 0.10 * s), 1);
     if (u.backdrop > 1.5) {
         // light bending through glass: bright creases where two slow waves fold over each other
@@ -74,11 +82,11 @@ fragment half4 ground_f(GOut in [[stage_in]], constant Uni& u [[buffer(1)]]) {
         // a far, slow iris behind everything
         float n8 = 9.0, tw = a + 0.0011 * r + u.time * 0.05; float bl = abs(fract(tw / 6.2831853 * n8) - 0.5) * 2.0; c *= 1.0 - 0.20 * smoothstep(0.90, 1.0, bl) * smoothstep(120.0, 420.0, r);
         // rings that arrive on the beat
-        float ph = (r - u.orbit) / u.beatGap + u.beat; float ring = abs(fract(ph) - 0.5); ring = smoothstep(0.5 - 2.4 / u.beatGap, 0.5, ring);
-        c += u.accent.rgb * ring * 0.075 * smoothstep(1000.0, 200.0, r) * step(u.orbit, r);
-        c *= 1.0 + u.kick * 0.22 * u.trip * exp(-r / 500.0);
+        float ph = (r - u.orbit) / u.beatGap + u.beat; float ring = abs(fract(ph) - 0.5); ring = smoothstep(0.5 - 5.0 / u.beatGap, 0.5, ring);
+        c += u.accent.rgb * ring * (0.10 + 0.55 * u.kick * u.trip) * (1 - smoothstep(200.0, 1300.0, r)) * step(u.orbit, r);
+        c *= 1.0 + u.kick * 0.40 * u.trip * exp(-r / 600.0);
     }
-    float wv = exp(-pow((r - u.wave) / 46.0, 2.0)) * u.waveAmt; c += mix(u.accent.rgb, u.wall.rgb, 0.3) * wv * 0.55;
+    float wv = exp(-pow((r - u.wave) / 46.0, 2.0)) * u.waveAmt; c += mix(u.accent.rgb, u.wall.rgb, 0.3) * wv * 1.1 + (u.accent.rgb * 0.5 + 0.18) * u.burst * exp(-r / 1500);
     c *= lit(w, u); float l = dot(c, float3(0.3, 0.59, 0.11)); c = mix(c, float3(l) * 0.6, u.gone * 0.75);
     float n = fract(52.9829189 * fract(dot(in.pos.xy, float2(0.06711056, 0.00583715)))) - 0.5; return half4(half3(c + n / 255.0), 1);
 }

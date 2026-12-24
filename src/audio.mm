@@ -20,14 +20,14 @@ public:
     Player() { worker_ = std::thread([this] { pthread_setname_np("apothem.sound"); pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0); work(); }); }
     ~Player() override { { std::lock_guard g(m_); quit_ = true; } cv_.notify_all(); worker_.join(); close(); }
 
-    void music(const std::string& level, float bpm, double beat, float fade) override { std::lock_guard g(m_); if (song_) old_ = std::move(song_); syn_.track(level, bpm, beat, fade); goal_ = beat; at_ = clockNow(); rate_ = 1; playing_ = true; dying_ = false; }
+    void music(const std::string& level, float bpm, double beat, float fade, const Cues& cues) override { std::lock_guard g(m_); if (song_) old_ = std::move(song_); syn_.track(level, bpm, beat, fade, cues); goal_ = beat; at_ = clockNow(); rate_ = 1; playing_ = true; dying_ = false; }
     bool song(const std::string& file, double at) override {
         if (![[NSFileManager defaultManager] fileExistsAtPath:@(file.c_str())]) return false;
         auto s = std::make_unique<Song>(); if (!s->open(file, at)) return false; std::lock_guard g(m_); if (song_) old_ = std::move(song_); song_ = std::move(s); syn_.ease = 0.00006f; syn_.playing = false; playing_ = true; dying_ = false; return true;
     }
     void stop() override { if (!playing_) return; std::lock_guard g(m_); playing_ = false; syn_.ease = 0.0008f; syn_.playing = false; }
-    void sync(double beat, float rate, int heat, float open, bool dying) override {
-        std::lock_guard g(m_); if (!playing_) { playing_ = true; if (!song_) syn_.playing = true; } goal_ = beat; at_ = clockNow(); rate_ = rate; syn_.intensity = heat; syn_.open = open; syn_.braking = dying; dying_ = dying;
+    void sync(double beat, float rate, int heat, float open, bool dying, const Cues& cues) override {
+        std::lock_guard g(m_); if (!playing_) { playing_ = true; if (!song_) syn_.playing = true; } goal_ = beat; at_ = clockNow(); rate_ = rate; syn_.setCues(cues); syn_.intensity = heat; syn_.open = open; syn_.braking = dying; dying_ = dying;
     }
     void sfx(Sfx s, float v) override { std::lock_guard g(m_); if (syn_.sfxGain > 0.001f) { syn_.trigger(s, v); lastSfx_ = clockNow(); } }
     void gains(float mu, float fx) override { std::lock_guard g(m_); syn_.musicGain = mu; syn_.sfxGain = fx; gain_ = mu; }
