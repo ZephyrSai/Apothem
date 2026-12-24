@@ -1,0 +1,89 @@
+APOTHEM - NOTICES
+
+Apothem is an original game. Its levels, art, music, sound effects and code were made for it.
+It is not connected with, or endorsed by, the makers of any game named below.
+
+
+1. OPEN HEXAGON LEVEL PACKS
+
+The folder "Packs" holds these level packs from Open Hexagon (SSVOpenHexagon), unmodified:
+base, tutorial, cube, hypercube, orthoplex.
+Source: https://github.com/vittorioromeo/SSVOpenHexagon
+Copyright (c) 2013-2016 Vittorio Romeo. Pack authors are named inside each pack and in the game.
+Licensed under the Academic Free License version 3.0. The full text is in
+Packs/OPEN-HEXAGON-LICENSE.txt.
+
+Apothem's own loader runs these packs. It was written to match the level interface of
+Open Hexagon 2.1, and its rules for movement, timing and difficulty follow that game's published
+source, so parts of src/sim.cpp and src/pack.mm may count as derived from it. Those parts are
+used under the same licence. They were changed: they were rewritten for Apothem in December 2026.
+
+Open Hexagon's music, sounds, fonts and shaders are not included. Apothem writes its own music
+for these levels.
+
+
+2. LUAJIT
+
+Pack scripts run on LuaJIT, which is built into the app.
+
+    ===============================================================================
+    LuaJIT -- a Just-In-Time Compiler for Lua. https://luajit.org/
+    
+    Copyright (C) 2005-2026 Mike Pall. All rights reserved.
+    
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+    
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+    
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+    THE SOFTWARE.
+    
+    [ MIT license: https://www.opensource.org/licenses/mit-license.php ]
+    
+    ===============================================================================
+    [ LuaJIT includes code from Lua 5.1/5.2, which has this license statement: ]
+    
+    Copyright (C) 1994-2012 Lua.org, PUC-Rio.
+    
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+    
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+    
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+    THE SOFTWARE.
+    
+    ===============================================================================
+    [ LuaJIT includes code from dlmalloc, which has this license statement: ]
+    
+    This is a version (aka dlmalloc) of malloc/free/realloc written by
+    Doug Lea and released to the public domain, as explained at
+    https://creativecommons.org/licenses/publicdomain
+    
+    ===============================================================================
+
+
+3. FONTS
+
+Text is drawn with DIN Condensed and DIN Alternate, which are part of macOS. No fonts are included.

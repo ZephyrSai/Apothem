@@ -1,0 +1,5 @@
+Apothem.app
+.build/
+web/.test/
+.DS_Store
+*.zip

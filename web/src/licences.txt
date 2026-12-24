@@ -1,0 +1,23 @@
+APOTHEM, BROWSER VERSION - NOTICES
+
+Apothem is an original game. Its levels, art, music, sound effects and code were made for it.
+It is not connected with, or endorsed by, the makers of any game named below.
+
+OPEN HEXAGON LEVEL PACKS
+
+index.html holds these level packs from Open Hexagon (SSVOpenHexagon): base, tutorial, cube,
+hypercube, orthoplex. Their scripts, styles and level files are unmodified; they are stored
+together as text inside the page.
+Source: https://github.com/vittorioromeo/SSVOpenHexagon
+Copyright (c) 2013-2016 Vittorio Romeo. Pack authors are named inside each pack and in the game.
+Licensed under the Academic Free License version 3.0. The full text is below.
+
+Apothem's own loader runs these packs. It was written to match the level interface of
+Open Hexagon 2.1, and its rules for movement, timing and difficulty follow that game's published
+source, so the parts named "sim" and "pack" may count as derived from it. Those parts are used
+under the same licence. They were changed: they were rewritten for Apothem in December 2026.
+
+Open Hexagon's music, sounds, fonts and shaders are not included. Apothem writes its own music
+for these levels.
+
+No other libraries are used.

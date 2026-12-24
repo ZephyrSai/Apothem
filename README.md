@@ -1,0 +1,86 @@
+# Apothem
+
+A reflex game for the browser and the Mac. You are a point of light inside a closing iris; stay in the gaps.
+It has eleven levels of its own and also plays 22 levels from the Open Hexagon packs, each with its own song.
+
+**[Play it in your browser](https://zephyrsai.github.io/Apothem/)** on a phone, tablet or computer, or
+**[download the Mac app](https://github.com/ZephyrSai/Apothem/releases/latest)**.
+
+![Two Apothem levels, the level menu, and an Open Hexagon level](images/apothem.jpg)
+
+The game has strong motion and flashing light. The first screen asks how much you want, and every effect has its own switch.
+
+## Installing the Mac app
+
+It needs macOS 26 or later on Apple silicon.
+
+1. Unzip `Apothem.zip` and move **Apothem** to Applications.
+2. Open it. It is not notarized by Apple, so macOS blocks it the first time. Go to System Settings, Privacy & Security,
+   scroll down and choose **Open Anyway**.
+
+## Controls
+
+| Keys | What they do |
+|---|---|
+| ← → or A D | Move |
+| Shift | Move slowly |
+| Space or ↑ | Jump to the far side, in levels that allow it |
+| ↓ or S (hold) | Slow time, once close calls have charged the ring (Apothem levels) |
+| Esc | Pause |
+| Space, after a run | Start again |
+| R | Watch your last run, or your best run from the menu |
+| Tab | Switch between Apothem levels and Open Hexagon |
+| , | Settings |
+| F | Full screen (not during a run) |
+
+Mouse buttons also move left and right, and game controllers work.
+
+## Your own Open Hexagon packs
+
+Settings, Extras, "Open Hexagon packs" opens a folder. Put version 2.1 packs there and reopen the game.
+If a pack includes its music, the game uses it. Pack shaders are not run, and packs made for
+versions 1.92 and 2.0 do not load.
+
+## Music
+
+Every level has its own song, written for this game and played live, so there are no music files in the app.
+The notes are plain text in `src/songs.inc` and the instruments are in `src/synth.cpp`.
+
+If you own Open Hexagon, you can hear its original songs on its levels: Settings, Sound, "Your own copies"
+opens a folder, and any of its `.ogg` files you put there are used at once.
+
+## Browser version
+
+`docs/index.html` is the whole game in one page: same levels, same songs, same settings. It is
+[online here](https://zephyrsai.github.io/Apothem/), and it also works if you just double-click the file. On a phone
+you can add it to the home screen and play offline.
+
+| Touch | What it does |
+|---|---|
+| Hold the left or right half | Move |
+| Flick up, or JUMP | Jump to the far side, in levels that allow it |
+| Hold SLOW | Slow time, once charged |
+| Swipe the level wheel | Choose a level |
+
+On phones the game is made to be played sideways. Android phones lock it sideways when you press PLAY; iPhones do not
+allow that, so holding one upright shows a reminder, with a button to play upright anyway. Turning the phone during a
+run pauses it. Settings, Extras, "Sideways on phones" switches this off.
+
+The controls on screen follow what you use: touch the screen and the buttons appear, press a key or use a mouse or
+controller and they go away. Keys, mouse and controllers work as on the Mac.
+Your own packs and your own music files are Mac only.
+
+It is plain JavaScript and WebGL 2 with no libraries. After changing anything in `web/src`, run `node web/build.mjs`.
+`node web/build.mjs --test` makes a silent copy in `web/.test` for checks, and `web/compare.mjs` checks the rules
+against the Mac version.
+
+## Building it
+
+- Mac app: install Xcode and `brew install luajit`, then run `./build.sh`.
+- Browser version: `node web/build.mjs`.
+
+## Where things are
+
+- Scores, settings and replays: `~/Library/Application Support/Apothem`
+- Licences: `res/NOTICES.txt`, and `docs/licences.txt` for the browser version
+- Mac tests: `tools/build-tools.sh <folder> gametest audiotest shots`. None of them opens real sound.
