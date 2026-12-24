@@ -13,7 +13,8 @@ struct Look {                                  // everything visual about this m
     float rot = 0, pitch = 0, az = kPi / 2, bowl = 0, twist = 0, ripple = 0, phase = 0, lift = 1, punch = 1, burst = 0, light = 1, zoom = 1, time = 0, beat = 0, kick = 0, even = 0, leadAt = 0, leadAmt = 0, trip = 0.7f, beatGap = 200;
     float sidesA = 6, sidesB = 6, morph = 1, wave = 0, waveAmt = 0, gone = 0, flash = 0, iris = 0.2f; Col flashCol{1, 1, 1, 1};
     V2 shake; float flare = 0, flareOn = 0, dark = 0, blinkReady = 0; float frac = 1;       // how far between two steps
-    const Style* style = nullptr;              // set for pack levels
+    const Style* style = nullptr;              // set for pack levels, with the original's own look: how deep the copies go, how far the picture is squashed, and the player's lean, width, colour and end
+    float effect = 0, squash = 1, lean = 0, wide = 4.5f, deadHue = -1; Col body{1, 1, 1, 1};
     const std::vector<Spark>* sparks = nullptr; const std::vector<V2>* trail = nullptr;    // trail: angle, age
 };
 

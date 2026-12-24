@@ -79,6 +79,7 @@ struct Director {
     virtual void preDeath(Sim&) {}
     virtual void death(Sim&) {}
     virtual void swapped(Sim&) {}
+    virtual void after(Sim&, float) {}         // every step while alive, even when the clock is stopped
     virtual bool native() const { return false; }
     virtual float bpm(const Sim&) const { return 120; }
     std::string error;
@@ -86,7 +87,7 @@ struct Director {
 
 class Sim {
 public:
-    Sim(std::unique_ptr<Director> d, uint64_t seed, float difficulty, bool practice);
+    Sim(std::unique_ptr<Director> d, uint64_t seed, float difficulty, bool practice, bool first = true);
     void begin();                             // starts the clock
     void step(Input in);                      // one 240th of a second
 
@@ -116,7 +117,7 @@ public:
     bool blocked(float angle) const;          // would a player at this angle be inside a wall?
 
     std::unique_ptr<Director> dir;
-    Rng rng, fxRng; float difficulty; bool practice;
+    Rng rng, fxRng; float difficulty; bool practice, first;       // first: started from the menu, not a retry
     LevelState ls;
     std::vector<Wall> walls; std::vector<FreeWall> freeWalls;
     Timeline timeline, eventTimeline, messageTimeline; std::vector<Timeline> customTimelines;
@@ -132,12 +133,13 @@ public:
     float pulse3DSpeed = 0.01f, pulse3DMin = 0, pulse3DMax = 3.2f;
     bool started = false, dead = false, mustChangeSides = false, showTrail = true, scoreOverridden = false;
     float customScore = 0; double deathTime = 0; int stage = 0; int grazes = 0;
-    Input lastInput;
+    Input lastInput; float stride = 0; bool moved = false;       // how far one step carries the player, and whether a script moved the player this step
     float score() const { return scoreOverridden ? customScore : (float)seconds(); }
 
 private:
     void moveWalls(int move);
     void resolve(int move);
+    void packWalls(int move);
     bool wallHits(const Wall& w, float a) const;
     bool freeHits(const FreeWall& w, float a) const;
 };

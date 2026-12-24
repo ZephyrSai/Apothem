@@ -4,7 +4,7 @@ import { PCM, LEAD } from './tracks.js';
 const RATE = 48000, BLK = 32, DT = 1 / RATE, BT = BLK * DT, PI = Math.PI, exp = Math.exp, floor = Math.floor, abs = Math.abs, exp2 = v => 2 ** v, sat = v => v < 0 ? 0 : v > 1 ? 1 : v, mix = (a, b, t) => a + (b - a) * t, mod = (a, n) => (a % n + n) % n;
 const sin1 = p => { p -= floor(p); p = p * 2 - 1; const y = 4 * p * (1 - (p < 0 ? -p : p)); return -(0.225 * (y * (y < 0 ? -y : y) - y) + y); };
 const soft = x => x / (1 + abs(x) * 0.55), knee = x => { const a = x < 0 ? -x : x; if (a <= 0.62) return x; const y = 0.62 + 0.36 * Math.tanh((a - 0.62) / 0.36); return x < 0 ? -y : y; };
-const kScale = [[0, 2, 3, 5, 7, 8, 10], [0, 2, 4, 5, 7, 9, 11]], UP = [1, 1.125, 1.25, 1.5, 1.6875], ST = [1, 1.25, 1.5, 2, 2.5], BE = [1, 1.5, 2, 3, 4, 6];
+const kScale = [[0, 2, 3, 5, 7, 8, 10], [0, 2, 4, 5, 7, 9, 11]], UP = [1, 1.125, 1.25, 1.5, 1.6875], ST = [1, 1.25, 1.5, 2, 2.5], BE = [1, 1.5, 2, 3, 4, 6], OV = [1, 0.84, 0.5];
 const mL = new Float64Array(BLK), mR = new Float64Array(BLK), sfxL = new Float64Array(BLK), sfxR = new Float64Array(BLK);
 
 // One track being played: at the level's tempo, from the level's place in it, round and round.
@@ -45,6 +45,7 @@ export class Synth {
                 case 3: { s.lp += (this.noise() - s.lp) * sat(0.01 + t * 0.5); o = s.lp * exp(-abs(t - 0.16) * 14) * 0.34 + tone(base * 0.25 * (1 + 0.5 * exp(-t * 20))) * exp(-t * 5) * 0.34; at = 200; end = 0.8; break; } case 4: { const k = Math.min(4, Math.trunc(t / 0.07)), f = base * ST[k]; o = (tone(f) + 0.35 * two(f * 2)) * exp(-(t - k * 0.07) * 7) * 0.16; pan = k & 1 ? 0.3 : -0.3; s.lp += (46 + 90 * exp(-t * 14)) * DT; o += sin1(s.lp) * exp(-t * 3.6) * 0.42; end = 1.2; break; }
                 case 5: o = (tone(gz) + 0.25 * two(gz * 2)) * exp(-t * 24) * 0.13; at = 400; end = 0.25; break; case 6: { const f = 200 + 900 * exp(-t * 24); s.lp += (this.noise() - s.lp) * 0.3; o = tone(f) * exp(-t * 16) * 0.34 + s.lp * exp(-t * 34) * 0.22; end = 0.35; break; } case 7: o = tone(base) * exp(-t * 30) * 0.07; at = 200; end = 0.14; break; case 8: o = (tone(base) + 0.3 * two(base * 1.5)) * exp(-t * 20) * 0.13; at = 300; end = 0.25; break;
                 case 9: { const f = 30 + 210 * exp(-t * 6); s.lp += (this.noise() - s.lp) * (0.02 + 0.4 * exp(-t * 9)); o = soft(tone(f) * 1.6) * exp(-t * 3) * 0.66 + s.lp * exp(-t * 4.5) * 0.7; end = 1.6; break; } case 10: { const k = Math.min(5, Math.trunc(t / 0.09)), f = base * BE[k]; o = (tone(f) + 0.3 * two(f * 2)) * exp(-(t - k * 0.09) * 5) * 0.17; pan = 0.5 * Math.sin(k * 2); end = 1.5; break; }
+                case 12: { const k = t < 0.09 ? 0 : 1, f = base * (k ? 1.5 : 1); o = (tone(f) + 0.3 * two(f * 2)) * exp(-(t - k * 0.09) * 11) * 0.15; at = 260; end = 0.55; break; } case 13: { const k = Math.min(2, Math.trunc(t / 0.16)), f = base * OV[k]; o = (tone(f) + 0.25 * two(f * 2)) * exp(-(t - k * 0.16) * 6) * 0.15; at = 160; end = 1.1; break; }
                 default: { const f = s.v > 0 ? 620 * exp(-t * 5) + 70 : 90 + 420 * sat(t * 4); o = tone(f) * exp(-t * 7) * 0.22; at = 200; end = 0.5; } } o *= sat((end - t) * 40) * sat(t * at); sfxL[i] += o * (1 - pan); sfxR[i] += o * (1 + pan); }
             if (s.t <= end) this.shots[keep++] = s;
         } this.shots.length = keep;

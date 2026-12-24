@@ -25,11 +25,13 @@ const std::vector<LevelDef> kLevels = {
         {0x1D0711, 0x731536, 0xFF8FA3, 0xFFF1C9, 0.03f}, Canal | Slats | Wide | Drumroll | Twin | Lattice},
     {"umbra", "UMBRA", "You only see what you light.", 102, 400, Dark, {6, 6, 6, 6, 6, 6}, 44,
         {0x040406, 0x19171F, 0xC9B6FF, 0xFFFFFF, 0.02f}, Wide | Halves | Twin | Crescent | Echo | Stairs},
+    {"colonnade", "COLONNADE", "Pillars of light. Stay inside the tunnel.", 140, 430, Tunnel | Blinks, {12, 12, 12, 12, 12, 12}, 22,
+        {0x020D09, 0x0B3A2A, 0x35FF8A, 0xFF9BE6, 0.02f}, 0},
     {"singularity", "SINGULARITY", "All of it. All at once.", 152, 520, Shifts | Swirl | Slant | Blinks, {6, 5, 8, 4, 7, 6}, 90,
         {0x090012, 0x45107A, 0xFF4FD8, 0x6BFFEA, 0.14f}, Keyhole | Stairs | Zipper | Helix | Syncopate | Canal | Gates | Twin | Drumroll},
     {"spectrum", "SPECTRUM", "Endless. New rules at every stop.", 128, 440, Mixed, {6, 5, 7, 6, 8, 4}, 55,
         {0x0B0B16, 0x2A2F63, 0x9CF26B, 0xFFFFFF, 1.0f}, Wide | Keyhole | Stairs | Halves | Slats | Canal | Twin | Crescent | Zipper | Echo | Syncopate | Drumroll},
-    {"daily", "TODAY'S LIGHT", "One run, the same for everyone today.", 124, 440, Mixed | Daily, {6, 5, 6, 7, 6, 5}, 50,
+    {"daily", "TODAY'S LIGHT", "One run, the same for everyone today.", 130, 440, Mixed | Daily, {6, 5, 6, 7, 6, 5}, 50,
         {0x101418, 0x31465A, 0xFFD9A0, 0x7FFFD4, 0.35f}, Wide | Keyhole | Stairs | Halves | Slats | Canal | Twin | Crescent | Zipper | Echo | Syncopate | Drumroll},
 };
 
@@ -61,7 +63,7 @@ public:
             s.stage = st; s.events.push_back({Event::StageUp, Sfx::Stage, kStageNames[st], (float)st}); s.sound(Sfx::Stage);
             if (def.mods & Mixed) pendingMix = st;
         }
-        while (cursor < beat + 14) compose(s);
+        if (mods & Tunnel) tunnel(s, now); else while (cursor < beat + 14) compose(s);
         // Changes of shape and rules happen on their own beat.
         while (!shifts.empty() && shifts.front().first <= beat) { s.ls.sides = shifts.front().second; s.sound(Sfx::Beep); shifts.erase(shifts.begin()); }
         for (size_t i = 0; i < rows.size();) {
@@ -193,6 +195,50 @@ private:
         cursor = b + (dense > 0.7f ? 0.0 : dense > 0.3f ? 0.5 : 1.0);
         cursor = std::ceil(cursor * 2 - 1e-6) / 2;
     }
+
+    // --- a tunnel between pillars --------------------------------------------------
+    // Pillars of light cross the room four to a beat, in pairs. The opening between them winds, jumps, narrows and bends; stay inside it.
+    struct Post { double beat, c, h, way; int only; bool main; };                 // where the opening is, half its height, the direction of travel, and which side if just one pillar comes
+    struct Beam { double arrive, c, h, way, v; int handle, side; bool fresh, passed; };
+
+    void verse(Sim& s) {
+        enum { Wave, Zigzag, Breath, Sides, Steps, Flips, Bend };
+        const double dense = sat(s.stage / 6.f + (s.difficulty > 1.01f ? 0.3f : 0.f)), A = 36 + 22 * dense, H = 47 - 16 * dense, reach = 4 + 30 * dense, period = dense > 0.7 ? 4 : dense > 0.3 ? 16 / 3.0 : 8;
+        int kind = Wave; if (count) for (int tries = 0; tries < 40; ++tries) { kind = s.rng.irange(0, dense > 0.15 ? 6 : 3); if (kind != (int)lastPick) break; } lastPick = (uint32_t)kind;
+        if (!count) way = s.rng.chance(0.5f) ? 0 : kPi; else if (const int t = s.rng.irange(0, 3)) { way += t == 1 ? (double)kPi : t == 2 ? kPi / 2.0 : -kPi / 2.0; cursor += 1.5; } ++count;       // the next stretch may come from another side
+        const int sign = s.rng.chance(0.5f) ? 1 : -1, turn = s.rng.chance(0.5f) ? 1 : -1; const bool bends = s.rng.chance((float)dense * 0.7f); const double bend = turn * (kind == Bend ? 1.2 + dense : bends ? 0.25 + 0.65 * dense : 0) * kPi / 180.0;
+        int at[9] = {}; for (int i = 1; i < 8; ++i) { const int k = s.rng.irange(0, 1), was = at[i - 1]; at[i] = was == 0 ? (k ? 1 : -1) : k ? 0 : -was; }
+        for (int i = 0; i < 64; ++i) {
+            const double t = i / 4.0, ends = std::min(1.0, std::min(t, 16 - t)); double c = 0, h = H; int only = 0; bool open = false;
+            switch (kind) {
+                case Wave: c = A * std::sin(2.0 * kPi * t / period) * sign; break;
+                case Zigzag: { double q = t / period + 0.25; q -= std::floor(q); c = A * (1 - 4 * std::abs(q - 0.5)) * sign; } break;
+                case Breath: c = A * 0.55 * std::sin(2.0 * kPi * t / 16) * sign; h = H * (1.2 - 0.36 * std::cos(2.0 * kPi * t)); break;
+                case Sides: only = (i / 8 & 1) ? sign : -sign; open = i % 8 < 2; c = -only * (h + reach); break;
+                case Steps: { const int k = i / 8; const double f = std::min(1.0, (t - 2 * k) / 0.9); c = A * (at[k] + (at[k + 1] - at[k]) * f * f * (3 - 2 * f)); } break;
+                case Flips: open = i % 16 < 2; c = A * ((i / 16 & 1) ? -sign : sign); break;
+                case Bend: break;
+            }
+            if (kind != Sides) c *= ends; way += bend; if (!open) posts.push_back({cursor + t, c, h, way, only, i % 4 == 0});
+        }
+        cursor += 16;
+    }
+
+    void tunnel(Sim& s, double now) {
+        while (cursor < now / spb + 9) verse(s);
+        const double v = def.vel * boost(s); size_t up = 0;
+        for (; up < posts.size() && (posts[up].beat * spb - now) * v < 1000; ++up) for (int side : {1, -1}) { const Post& p = posts[up]; if (p.only && p.only != side) continue; const int h = s.makeFree(false, true); s.freeWalls[(size_t)h].c[0] = {p.main ? 1.f : 0.f, 0, 0, 1}; beams.push_back({p.beat * spb, p.c, p.h, p.way, v, h, side, true, false}); }
+        posts.erase(posts.begin(), posts.begin() + (std::ptrdiff_t)up); const double X = std::cos(s.angle) * s.radius, Y = std::sin(s.angle) * s.radius;
+        for (size_t i = 0; i < beams.size();) {
+            Beam& b = beams[i]; FreeWall& w = s.freeWalls[(size_t)b.handle]; const double x = b.v * (b.arrive - now); if (x < -440) { w.alive = false; beams.erase(beams.begin() + (std::ptrdiff_t)i); continue; } ++i;
+            const double c = std::cos(b.way), z = std::sin(b.way), y0 = b.c + b.side * b.h, y1 = b.side * 1000.0; auto at = [&](double p, double q) { return V2{(float)(p * c - q * z), (float)(p * z + q * c)}; };
+            for (int k = 0; k < 4; ++k) w.old[k] = w.p[k]; w.p[0] = at(x - 9, y0); w.p[1] = at(x + 9, y0); w.p[2] = at(x + 9, y1); w.p[3] = at(x - 9, y1); if (b.fresh) { b.fresh = false; for (int k = 0; k < 4; ++k) w.old[k] = w.p[k]; }
+            w.collide = x > -100 && x < 110 + 1.5 * b.v; w.c[0].a = x < -110 ? sat((float)(1 + (x + 110) / 300)) : 1;
+            if (!b.passed && x < X * c + Y * z) { b.passed = true; const double m = b.side * (y0 - (Y * c - X * z)); if (m > 0 && m < 6 && now - closeAt > spb * 0.9) { closeAt = now; ++s.grazes; s.events.push_back({Event::Graze, Sfx::Graze, {}, (float)(1 - m / 6)}); } }
+        }
+    }
+
+    std::vector<Post> posts; std::vector<Beam> beams; double way = 0, closeAt = -9;
 
     const LevelDef& def; uint32_t mods = 0, lastPick = 0; int n = 6, gap = 0, count = 0, layer = 0, pendingMix = -1, lastPhrase = -1;
     double spb = 0.5, cursor = 4; float react = 0.2f, swirl = 0, rushAmt = 0, spin = 0, spinDir = 1, spinAmt = 0.8f;

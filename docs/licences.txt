@@ -13,13 +13,11 @@ saved again as MP3. While playing, the game changes the speed slightly to match 
 The artists have not endorsed this game.
 
 Music: Eric Skiff - Resistor Anthems - Available at http://EricSkiff.com/music
-  Eric Skiff - A Night Of Dizzy Spells - Resistor Anthems
   Eric Skiff - Underclocked (underunderclocked mix) - Resistor Anthems
   Eric Skiff - Chibi Ninja - Resistor Anthems
   Eric Skiff - We're the Resistors - Resistor Anthems
   Eric Skiff - Ascending - Resistor Anthems
   Eric Skiff - Arpanauts - Resistor Anthems
-  Eric Skiff - HHavok-main - Resistor Anthems
   Eric Skiff - Digital Native - Resistor Anthems
   Eric Skiff - Behind the waterfall lies the beginning - Resistor Anthems
   Eric Skiff - There's a Power Here - Resistor Anthems
@@ -28,6 +26,7 @@ Music by Shane Ivers - https://www.silvermansound.com
   80s Motivational Chiptune by Shane Ivers - https://www.silvermansound.com/free-music/80s-motivational-chiptune
   Broke by Shane Ivers - https://www.silvermansound.com/free-music/broke
   ChipStep by Shane Ivers - https://www.silvermansound.com/free-music/chipstep
+  Factory Madness by Shane Ivers - https://www.silvermansound.com/free-music/factory-madness
   Mercury by Shane Ivers - https://www.silvermansound.com/free-music/mercury
   Pulsar by Shane Ivers - https://www.silvermansound.com/free-music/pulsar
   Robotertanz by Shane Ivers - https://www.silvermansound.com/free-music/robotertanz
@@ -46,12 +45,12 @@ Copyright (c) 2013-2016 Vittorio Romeo. Pack authors are named inside each pack 
 Licensed under the Academic Free License version 3.0. The full text is below.
 
 Apothem's own loader runs these packs. It was written to match the level interface of
-Open Hexagon 2.1, and its rules for movement, timing and difficulty follow that game's published
+Open Hexagon 2.1, and its rules for movement, wall contact, timing, difficulty and colour follow that game's published
 source, so the parts named "sim" and "pack" may count as derived from it. Those parts are used
 under the same licence. They were changed: they were rewritten for Apothem in December 2026.
 
 Open Hexagon's music, sounds, fonts and shaders are not included. Apothem plays the
-tracks listed above on these levels.
+tracks listed above on these levels, or the player's own copies of the original songs if they add them.
 
 No other libraries are used.
 

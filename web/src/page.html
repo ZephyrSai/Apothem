@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <title>Apothem</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=overlays-content">
-<meta name="description" content="Stay in the light as the iris closes. A fast hexagon game with 33 levels set to chiptune and club tracks. Plays with keys, touch or a controller.">
-<meta property="og:title" content="Apothem"><meta property="og:description" content="Stay in the light as the iris closes. 33 levels set to chiptune and club tracks."><meta property="og:type" content="website"><meta property="og:url" content="https://zephyrsai.github.io/Apothem/"><meta property="og:image" content="https://zephyrsai.github.io/Apothem/card.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
+<meta name="description" content="Stay in the light as the iris closes. A fast hexagon game with 34 levels set to chiptune and club tracks. Plays with keys, touch or a controller.">
+<meta property="og:title" content="Apothem"><meta property="og:description" content="Stay in the light as the iris closes. 34 levels set to chiptune and club tracks."><meta property="og:type" content="website"><meta property="og:url" content="https://zephyrsai.github.io/Apothem/"><meta property="og:image" content="https://zephyrsai.github.io/Apothem/card.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#050507">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="license" href="licences.txt">
@@ -22,6 +22,7 @@
   <button id="bPause" aria-label="Pause"><i></i><i></i></button>
   <div id="banner"><b></b><i></i></div><div id="msg"></div>
   <div id="title"><b id="tname"></b><span id="ttip"></span><small id="tsong"></small></div><div id="note"></div>
+  <div id="lines"></div><div id="plev"><b></b><small></small></div><div id="pcred"></div><div id="pbest" hidden>NEW PERSONAL BEST!</div>
   <button class="tb slow l" hidden>SLOW</button><button class="tb slow r" hidden>SLOW</button><button class="tb jump l" hidden>JUMP</button><button class="tb jump r" hidden>JUMP</button>
 </section>
 <section id="menu" class="scr">
@@ -31,8 +32,8 @@
 </section>
 <section id="options" class="scr"><header><h1>SETTINGS</h1><button id="bDone" class="main">DONE</button></header><nav id="tabs"></nav><div id="rows"></div><footer class="keys">↑ ↓&ensp;choose&emsp;&emsp;← →&ensp;change&emsp;&emsp;Tab&ensp;next page&emsp;&emsp;<kbd>Esc</kbd>&ensp;done</footer></section>
 <section id="welcome" class="scr"><button class="fs"></button><h1 aria-label="Apothem"><span>AP</span><i id="ring"></i><span>THEM</span></h1><p>Stay in the light as the iris closes.</p><h2>How much trip would you like?</h2>
-  <div id="cards"><button><b>FULL</b><small>Strong motion, trails and flashing light</small></button><button><b>BALANCED</b><small>Moving light, brief flashes</small></button><button><b>STILL</b><small>Little motion, no flashing</small></button></div>
-  <button id="bStart" class="main">START</button><p class="small">If flashing light can affect you, choose Still. Everything can be changed later in settings.</p></section>
+  <div id="cards"><button><b>FULL</b><small>Strong motion, trails and flashing light</small></button><button><b>BALANCED</b><small>Moving light, brief flashes</small></button><button><b>STILL</b><small>Little motion, fewest flashes</small></button></div>
+  <button id="bStart" class="main">START</button><p class="small">If flashing light can affect you, choose Still and stay off the Open Hexagon levels: some of them flash strongly by design. Everything can be changed later in settings.</p></section>
 <section id="dead" class="scr"><button class="fs"></button><div id="dtop"></div><div id="dscore">0.00</div>
   <div id="dline"><i id="dfill"></i><u id="dmark"></u><ol id="dstops"><li>f/16<li>f/11<li>f/8<li>f/5.6<li>f/4<li>f/2.8<li>f/2<li>f/1.4</ol></div>
   <div id="dinfo"></div><div class="go"><button id="dagain" class="main">AGAIN</button><button id="dwatch">WATCH THAT RUN</button><button id="dmenu">MENU</button></div><footer id="dkeys" class="keys"></footer></section>

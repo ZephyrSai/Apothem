@@ -6,7 +6,7 @@ namespace apo {
 
 struct Palette { uint32_t deep, mid, wall, accent; float drift = 0; };
 
-enum Mod : uint32_t { Slant = 1, Layers = 2, Blinks = 4, Swirl = 8, Breathe = 16, Dark = 32, Shifts = 64, Mixed = 128, Daily = 256 };
+enum Mod : uint32_t { Slant = 1, Layers = 2, Blinks = 4, Swirl = 8, Breathe = 16, Dark = 32, Shifts = 64, Mixed = 128, Daily = 256, Tunnel = 512 };
 
 struct LevelDef {
     const char *id, *name, *line;

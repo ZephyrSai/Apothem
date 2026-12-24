@@ -21,7 +21,6 @@ kbd{font:inherit}.keys{font-size:calc(var(--u)*13);letter-spacing:.02em;white-sp
 #hud{touch-action:none}
 #hud>*{position:absolute;pointer-events:none}
 #hud:before{content:"";position:absolute;left:0;top:0;width:calc(var(--u)*420);height:calc(var(--u)*210);background:radial-gradient(ellipse at 0 0,rgb(0 0 0/.55),transparent 70%)}
-#hud.pack>*{text-shadow:0 0 calc(var(--u)*3) rgb(0 0 0/.9),calc(var(--u)*2) calc(var(--u)*2) 0 rgb(0 0 0/.7)}
 #score{left:calc(var(--u)*34 + var(--sl));top:calc(var(--u)*24 + var(--st));font-size:calc(var(--u)*62);font-variant-numeric:tabular-nums}
 #prog{left:calc(var(--u)*34 + var(--sl));top:calc(var(--u)*84 + var(--st));width:calc(var(--u)*150);height:calc(var(--u)*3);background:rgb(247 245 237/.18)}
 #prog i{display:block;height:100%;background:var(--ac);transform-origin:0 0;transform:scaleX(0)}
@@ -35,8 +34,6 @@ kbd{font:inherit}.keys{font-size:calc(var(--u)*13);letter-spacing:.02em;white-sp
 #bPause i{width:calc(var(--u)*5);height:calc(var(--u)*19);background:currentColor}
 html:not(.touch) #hud #bPause{opacity:0}html:not(.touch) #stops{right:calc(var(--u)*24 + var(--sr))}
 #banner{left:0;right:0;top:calc(var(--u)*78);text-align:center;font-size:calc(var(--u)*132);line-height:.9;opacity:0;white-space:pre;color:color-mix(in srgb,var(--ink) 80%,var(--ac));text-shadow:0 0 calc(var(--u)*40) color-mix(in srgb,var(--ac) 70%,transparent)}#banner b{display:block;font-weight:700}#banner i{display:block;font-style:normal;font-size:.26em;line-height:1.3;letter-spacing:.34em;margin-right:-.34em;color:var(--ac)}
-/* Open Hexagon levels write their own words at the top, so the call-out goes below the centre there */
-#hud.pack #banner{top:auto;bottom:calc(var(--u)*72 + var(--sb))}.short #hud.pack #banner{bottom:calc(var(--u)*16 + var(--sb))}.tall #hud.pack #banner{bottom:calc(var(--u)*210 + var(--sb))}
 #msg{left:6%;right:6%;top:calc(var(--u)*140);text-align:center;font-size:calc(var(--u)*42);line-height:1.08;white-space:pre-line}
 #title{left:5%;right:5%;bottom:calc(var(--u)*44 + var(--sb));text-align:center;opacity:0}
 #title b{display:block;font-size:calc(var(--u)*40);letter-spacing:.07em}#title span{display:block;margin-top:calc(var(--u)*6);opacity:.8}#title small{display:block;margin-top:calc(var(--u)*8);font-size:calc(var(--u)*13);opacity:.6}
@@ -45,6 +42,20 @@ html:not(.touch) #hud #bPause{opacity:0}html:not(.touch) #stops{right:calc(var(-
 #hud .tb.l{left:calc(var(--u)*18 + var(--sl))}#hud .tb.r{right:calc(var(--u)*18 + var(--sr))}
 #hud .tb.slow{bottom:calc(var(--u)*94 + var(--sb));height:calc(var(--u)*48)}#hud .tb.low{opacity:.35}#hud .tb.down{background:var(--ac);color:#08080c}
 html:not(.tall).touch #note{right:auto;bottom:auto;left:calc(var(--u)*34 + var(--sl));top:calc(var(--u)*120 + var(--st))}html.short.touch #note{left:calc(var(--u)*24 + var(--sl));top:calc(var(--u)*96 + var(--st))}
+/* Open Hexagon levels keep Open Hexagon's own screen: everything in the level's colour, with an outline */
+#lines,#plev,#pcred,#pbest{display:none}#hud.pack:before{display:none}
+#hud.pack>:not(button){color:var(--pc,#fff);--e:calc(var(--u)*1.2);--f:calc(var(--u)*.85);text-shadow:var(--e) 0 var(--po,#000),var(--f) var(--f) var(--po,#000),0 var(--e) var(--po,#000),calc(var(--f)*-1) var(--f) var(--po,#000),calc(var(--e)*-1) 0 var(--po,#000),calc(var(--f)*-1) calc(var(--f)*-1) var(--po,#000),0 calc(var(--e)*-1) var(--po,#000),var(--f) calc(var(--f)*-1) var(--po,#000)}
+#hud.pack #lines,#hud.pack #plev,#hud.pack #pcred,#hud.pack #pbest{display:block}#hud.pack #score,#hud.pack #pbest{--e:calc(var(--u)*2);--f:calc(var(--u)*1.4)}
+#hud.pack #score{left:calc(var(--u)*16 + var(--sl));top:calc(var(--u)*13 + var(--st));font-size:calc(var(--u)*65)}
+#lines{left:calc(var(--u)*16 + var(--sl));top:calc(var(--u)*78 + var(--st));font-size:calc(var(--u)*18.5);line-height:calc(var(--u)*23);white-space:pre}
+#hud.pack #msg{top:calc(var(--u)*126);font-size:calc(var(--u)*32);line-height:1.15}
+#plev{left:calc(var(--u)*16 + var(--sl));bottom:calc(var(--u)*12 + var(--sb));font-size:calc(var(--u)*17)}#plev b,#plev small{display:block;line-height:1.25}#plev small{font-size:.77em;white-space:pre}
+#pcred{right:calc(var(--u)*16 + var(--sr));bottom:calc(var(--u)*13 + var(--sb));font-size:calc(var(--u)*13)}
+#pbest{left:0;right:0;bottom:calc(var(--u)*118 + var(--sb));text-align:center;font:700 calc(var(--u)*60)/1 var(--disp);font-stretch:condensed;animation:best 1.75s ease-in-out infinite alternate}@keyframes best{to{transform:scale(1.13)}}
+#hud.over .tb,#hud.over #bPause{display:none}.touch #hud.tbs #plev{left:calc(var(--u)*124 + var(--sl))}.touch #hud.tbs #pcred{right:calc(var(--u)*124 + var(--sr))}
+.short #hud.pack #score{left:calc(var(--u)*18 + var(--sl));top:calc(var(--u)*10 + var(--st));font-size:calc(var(--u)*46)}.short #lines{left:calc(var(--u)*18 + var(--sl));top:calc(var(--u)*56 + var(--st));font-size:calc(var(--u)*13.5);line-height:calc(var(--u)*17)}.short #hud.pack #msg{left:24%;right:24%;top:calc(var(--u)*58);font-size:calc(var(--u)*23)}.short #pbest{font-size:calc(var(--u)*42);bottom:calc(var(--u)*88 + var(--sb))}
+.tall #lines{left:calc(var(--u)*20 + var(--sl));top:calc(var(--u)*72 + var(--st));font-size:calc(var(--u)*15);line-height:calc(var(--u)*19)}.tall #hud.pack #msg{top:calc(var(--u)*176 + var(--st));font-size:calc(var(--u)*25)}.tall #pbest{font-size:calc(var(--u)*46);bottom:calc(var(--u)*190 + var(--sb))}.tall #pcred{bottom:calc(var(--u)*96 + var(--sb));left:0;right:0!important;text-align:center}
+#dead.pack,.tall #dead.pack,.short #dead.pack{background:none;transition:none}#dead.pack>:not(.go):not(.fs){display:none}#dead.pack .go{margin-top:auto}html:not(.touch) #dead.pack>*{display:none}.touch #hud.over #plev,.touch #hud.over #pcred{display:none}
 /* menu */
 #menu{background:linear-gradient(90deg,rgb(3 3 5/.8),transparent 62%),linear-gradient(0deg,rgb(3 3 5/.8),transparent 35%),linear-gradient(180deg,rgb(3 3 5/.5),transparent 18%)}
 header{position:absolute;left:calc(var(--u)*56 + var(--sl));right:calc(var(--u)*56 + var(--sr));top:calc(var(--u)*40 + var(--st));display:flex;align-items:flex-start;justify-content:space-between}

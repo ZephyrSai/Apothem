@@ -23,11 +23,11 @@ static float3 bend(float3 p, constant Uni& u) {
     float r = length(p.xy); if (r < 95) return p; float a = atan2(p.y, p.x), k = max(mix(side(r, a, u.sidesA), side(r, a, u.sidesB), u.morph) - 95, 0.0), t = u.twist * (r - 95) * 0.001, c = cos(t), s = sin(t);
     p.xy = float2(p.x * c - p.y * s, p.x * s + p.y * c); p.z -= u.bowl * (u.bowl < 0 ? 500 * (1 - exp(-k / 500)) : 1500 * (1 - exp(-k / 1500))); p.z += u.ripple * sin(k * 0.0125 - u.phase) * min(1.0, k / 170); return p;
 }
-static float4 project(float3 p, constant Uni& u) {
-    p = bend(p, u); float2 q = float2(p.x * u.rot.x - p.y * u.rot.y, p.x * u.rot.y + p.y * u.rot.x);
+static float4 project(float3 p, constant Uni& u, float down = 0) {          // down: straight down the picture, whichever way the field has turned
+    p = bend(p, u); float2 q = float2(p.x * u.rot.x - p.y * u.rot.y, p.x * u.rot.y + p.y * u.rot.x + down);
     // tilt.x is how far the field leans, tilt.y which way round it leans.
     float2 d = float2(cos(u.tilt.y), sin(u.tilt.y)); float ca = cos(u.tilt.x), sa = sin(u.tilt.x), l = dot(q, d), z = l * sa + p.z * ca; q += d * (l * ca - p.z * sa - l);
-    float D = u.camera, w = D - z, n = 60, f = D + 16000, s = 2.0 * D / (768.0 * u.zoom); q += u.shake * (w / D); return float4(q.x * s / u.aspect, -q.y * s, f / (f - n) * (w - n), w);
+    float D = u.camera, w = D - z, n = 60, f = D + 16000, s = 2.0 * D / (768.0 * u.zoom); q += u.shake * (w / D); return float4(q.x * s / u.aspect, -q.y * s / u.skew, f / (f - n) * (w - n), w);
 }
 
 // How brightly a spot is lit when the level is dark: a pool around the core and a beam where the player looks.
@@ -48,10 +48,10 @@ fragment half4 glow_f(Out in [[stage_in]], constant Uni& u [[buffer(1)]]) {
     half k = half(saturate(1.0 - length(in.uv))); return half4(in.c.rgb * in.c.a * k * k * half(lit(in.w, u)) * half(1.0 - u.gone * 0.6), 0);
 }
 
-// Pack levels stack flat copies of the scene to fake height.
+// Pack levels: flat copies of the scene, each a step further down the picture, fake its height.
 struct Layer { float4 colour; float count, step, alphaMult, fall; };
 vertex Out layer_v(uint i [[vertex_id]], uint k [[instance_id]], const device Vtx* v [[buffer(0)]], constant Uni& u [[buffer(1)]], constant Layer& l [[buffer(2)]]) {
-    Out o; float n = l.count - 1 - float(k); float3 p = float3(v[i].p); p.z -= l.step * (n + 1); o.pos = project(p, u); float a = l.colour.a;
+    Out o; float n = l.count - 1 - float(k); o.pos = project(float3(v[i].p), u, l.step * (n + 1)); float a = l.colour.a;
     if (l.alphaMult != 0) a = clamp(a / l.alphaMult - n * l.fall / 255.0, 0.0, 1.0);
     o.c = half4(half3(l.colour.rgb), half(a)); o.uv = 0; o.w = 0; return o;
 }

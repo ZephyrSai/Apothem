@@ -19,7 +19,7 @@ Col Style::calc(const StyleColor& s) const {
     if (s.dynamic) {
         Col d = hue(std::fmod(hueNow + s.shift, 360.f) / 360.f);
         if (s.main) c = d;
-        else if (s.offsetMode) { if (s.offset != 0) { c.r += d.r / s.offset; c.g += d.g / s.offset; c.b += d.b / s.offset; } c.a = 1; }
+        else if (s.offsetMode) { if (s.offset != 0) { auto wrap = [](float v) { return ((int)(v * 255.f + 0.001f) & 255) / 255.f; }; c.r = wrap(c.r + d.r / s.offset); c.g = wrap(c.g + d.g / s.offset); c.b = wrap(c.b + d.b / s.offset); } c.a = 1; }
         else c = s.darkness != 0 ? Col{d.r / s.darkness, d.g / s.darkness, d.b / s.darkness, 1} : d;
     }
     return {sat(c.r + s.pulse.r * pulseNow), sat(c.g + s.pulse.g * pulseNow), sat(c.b + s.pulse.b * pulseNow), sat(c.a + s.pulse.a * pulseNow)};
@@ -53,7 +53,7 @@ static StyleColor styleColor(NSDictionary* d) {
     StyleColor c; if (![d isKindOfClass:NSDictionary.class]) return c;
     c.main = flag(d, @"main", false); c.dynamic = flag(d, @"dynamic", false); c.offsetMode = flag(d, @"dynamic_offset", false);
     c.darkness = num(d, @"dynamic_darkness", 1); c.shift = num(d, @"hue_shift", 0); c.offset = num(d, @"offset", 0);
-    c.value = color(d[@"value"], {0, 0, 0, 1}); c.pulse = color(d[@"pulse"], {0, 0, 0, 0}); return c;
+    c.value = color(d[@"value"], {0, 0, 0, 1}); c.pulse = color(d[@"pulse"], {0, 0, 0, 1}); if ([d[@"pulse"] isKindOfClass:NSArray.class] && [d[@"pulse"] count] < 4) c.pulse.a = 0; return c;
 }
 static NSArray<NSString*>* jsonFiles(const std::string& dir) {
     NSMutableArray* out = [NSMutableArray new];
@@ -112,7 +112,7 @@ bool PackLibrary::style(const Pack& p, const std::string& sid, Style& s) const {
         s.player = other(@"player_color"); s.text = other(@"text_color"); s.wall = other(@"wall_color");
         id cap = d[@"cap_color"];
         if ([cap isKindOfClass:NSString.class]) s.capMode = [cap isEqualToString:@"main"] ? 0 : [cap isEqualToString:@"main_darkened"] ? 1 : 2;
-        else if ([cap isKindOfClass:NSDictionary.class]) { if (flag(cap, @"legacy", true)) s.capIndex = (int)num(cap, @"index", 0); else { s.capMode = 3; s.cap = styleColor(cap); s.cap.main = false; } }
+        else if ([cap isKindOfClass:NSDictionary.class]) { if (flag(cap, @"legacy", true)) s.capIndex = (int)num(cap, @"index", 0); else { s.capMode = 3; s.cap = styleColor(cap); s.cap.main = false; if (!cap[@"value"]) s.cap.value = {1, 1, 1, 1}; } }
         for (id c in d[@"colors"]) s.colors.push_back(styleColor(c));
         s.hueNow = s.hueMin; return true;
     }
@@ -157,7 +157,14 @@ public:
     void step(Sim& s, float ft) override {
         call("onUpdate", ft); if (s.dead) return;
         if (s.timeline.step(s.playedMs()) && !s.mustChangeSides) { s.timeline.clear(); call("onStep"); s.timeline.reset(); }
+    }
+    void after(Sim& s, float ft) override {
+        if (s.scoreOverridden && push_("__score")) { if (pcall(0, 1, "score")) { score = arg<std::string>(L, -1); s.customScore = (float)lua_tonumber(L, -1); lua_pop(L, 1); } }
         style.step(ft, std::pow(s.difficulty, 0.8f)); s.pulse3DSpeed = style.p3Speed; s.pulse3DMin = style.p3Min; s.pulse3DMax = style.p3Max;
+    }
+    std::string shown() override { return score; }
+    std::string status() override {
+        std::string o; if (!L) return o; for (auto& [v, n] : tracked) { lua_getglobal(L, v.c_str()); if (!lua_isnil(L, -1)) { std::string t = lua_isboolean(L, -1) ? (lua_toboolean(L, -1) ? "true" : "false") : arg<std::string>(L, -1), l = n + ": " + t; for (char& c : l) c = (char)std::toupper((unsigned char)c); o += l + "\n"; } lua_pop(L, 1); } return o;
     }
     bool input(Sim&, float ft, Input in) override {
         if (!push_("onInput")) return false;
@@ -228,8 +235,8 @@ private:
         fn("u_getVersionMajor", [] { return 2; }); fn("u_getVersionMinor", [] { return 1; }); fn("u_getVersionMicro", [] { return 7; }); fn("u_getVersionString", [] { return "2.1.7"; });
         fn("u_getWidth", [] { return 1920.f; }); fn("u_getHeight", [] { return 1080.f; });
         fn("u_isKeyPressed", [s](int k) { return (k == 71 && s->lastInput.move < 0) || (k == 72 && s->lastInput.move > 0) || (k == 38 && s->lastInput.focus) || (k == 57 && s->lastInput.swap); });
-        fn("u_isMouseButtonPressed", [](int) { return false; });
-        fn("u_getPlayerAngle", [s] { return s->angle; }); fn("u_setPlayerAngle", [s](float a) { s->angle = a; });
+        fn("u_isMouseButtonPressed", [s](int b) { return (b == 0 && s->lastInput.move < 0) || (b == 1 && s->lastInput.move > 0) || (b == 2 && s->lastInput.swap); });
+        fn("u_getPlayerAngle", [s] { return s->angle; }); fn("u_setPlayerAngle", [s](float a) { s->angle = a; s->moved = true; });
         fn("u_isFastSpinning", [s] { return s->fastSpin > 0; }); fn("u_forceIncrement", [s] { s->incrementDifficulty(); });
         fn("u_getDifficultyMult", [s] { return s->difficulty; }); fn("u_getSpeedMultDM", [s] { return s->speedMultDM(); }); fn("u_getDelayMultDM", [s] { return s->delayMultDM(); });
         fn("u_swapPlayer", [s](bool snd) { s->swapPlayer(snd); }); fn("u_haltTime", [s](double d) { s->pauseFor(d / 60); }); fn("u_clearWalls", [s] { s->walls.clear(); });
@@ -237,20 +244,22 @@ private:
         fn("u_execScript", [this](std::string f) { runFile(context ? *context : *pack, "Scripts/" + f); });
         fn("u_execDependencyScript", [this](std::string d, std::string n, std::string a, std::string f) { const Pack* p = lib.find(d, n, a); if (p) runFile(*p, "Scripts/" + f); else fail("needs the pack \"" + n + "\" by " + a); });
         // a_: sound
-        auto play = [s](std::string id) { static const std::map<std::string, Sfx> m{{"beep.ogg", Sfx::Beep}, {"increment.ogg", Sfx::Stage}, {"levelUp.ogg", Sfx::Stage}, {"swap.ogg", Sfx::Blink}, {"swapBlip.ogg", Sfx::BlinkReady}, {"death.ogg", Sfx::Death}, {"go.ogg", Sfx::Start}, {"select.ogg", Sfx::Select}, {"restart.ogg", Sfx::Start}};
+        auto play = [s](std::string id) { static const std::map<std::string, Sfx> m{{"beep.ogg", Sfx::Beep}, {"increment.ogg", Sfx::Rise}, {"gameOver.ogg", Sfx::Over}, {"failure.ogg", Sfx::Over}, {"error.ogg", Sfx::Over}, {"personalBest.ogg", Sfx::Best}, {"fanfare.ogg", Sfx::Best}, {"levelUp.ogg", Sfx::Stage}, {"swap.ogg", Sfx::Blink}, {"swapBlip.ogg", Sfx::BlinkReady}, {"death.ogg", Sfx::Death}, {"go.ogg", Sfx::Start}, {"select.ogg", Sfx::Select}, {"restart.ogg", Sfx::Start}};
             auto i = m.find(id); s->sound(i == m.end() ? Sfx::Beep : i->second); };
         fn("a_playSound", play); fn("u_playSound", play); fn("a_playPackSound", play); fn("u_playPackSound", play);
         auto music = [this, s](std::string id, float t) { musicId = id; s->events.push_back({Event::Music, Sfx::Beep, id, t}); };
         fn("a_setMusic", [music](std::string id) { music(id, -1); }); fn("a_setMusicSeconds", [music](std::string id, float t) { music(id, t); });
         fn("a_setMusicSegment", [this, music](std::string id, int g) { auto i = pack->music.find(id); music(id, i != pack->music.end() && g >= 0 && g < (int)i->second.segments.size() ? i->second.segments[(size_t)g] : 0.f); });
         fn("a_syncMusicToDM", [l](bool v) { l->syncMusic = v; }); fn("a_setMusicPitch", [l](float v) { l->musicPitch = v; });
-        nothing({"a_overrideBeepSound", "a_overrideIncrementSound", "a_overrideSwapSound", "a_overrideDeathSound", "steam_unlockAchievement", "l_addTracked", "l_removeTracked", "l_clearTracked"});
+        nothing({"a_overrideBeepSound", "a_overrideIncrementSound", "a_overrideSwapSound", "a_overrideDeathSound", "steam_unlockAchievement"});
+        auto drop = [this](const std::string& v) { std::erase_if(tracked, [&](auto& t) { return t.first == v; }); };
+        fn("l_addTracked", [this](std::string v, std::string n) { for (auto& t : tracked) if (t.first == v) { t.second = n; return; } if (tracked.size() < 32) tracked.push_back({v, n}); }); fn("l_removeTracked", [drop](std::string v) { drop(v); }); fn("l_clearTracked", [this] { tracked.clear(); });
         // t_, e_, ct_: timelines
         timelineFns("t", &s->timeline); timelineFns("e", &s->eventTimeline); fn("t_clear", [s] { s->timeline.clear(); });
-        auto msg = [s](bool always, bool snd) { return [s, always, snd](std::string m, double d) { s->eventTimeline.run([=] { (void)always; s->addMessage(m, d, snd); }); }; };
+        auto msg = [s](bool always, bool snd) { return [s, always, snd](std::string m, double d) { if (always || s->first) s->eventTimeline.run([=] { s->addMessage(m, d, snd); }); }; };       // ordinary messages show on the first go only
         fn("e_messageAdd", msg(false, true)); fn("e_messageAddImportant", msg(true, true)); fn("e_messageAddImportantSilent", msg(true, false));
         fn("m_messageAdd", msg(false, true)); fn("m_messageAddImportant", msg(true, true)); fn("m_messageAddImportantSilent", msg(true, false));
-        fn("e_clearMessages", [s] { s->messageTimeline.clear(); s->message.clear(); }); fn("m_clearMessages", [s] { s->messageTimeline.clear(); s->message.clear(); });
+        for (const char* n : {"e_clearMessages", "m_clearMessages"}) fn(n, [s] { s->messageTimeline.clear(); s->messageTimeline.reset(); });
         fn("u_kill", [s] { s->timeline.run([s] { s->kill(true); }); }); fn("u_eventKill", [s] { s->eventTimeline.run([s] { s->kill(true); }); });
         fn("e_eventStopTime", [s](double d) { s->eventTimeline.run([s, d] { s->pauseFor(d / 60); }); }); fn("e_eventStopTimeS", [s](double d) { s->eventTimeline.run([s, d] { s->pauseFor(d); }); });
         fn("e_eventWait", [s](double d) { s->eventTimeline.waitS(d / 60); }); fn("e_eventWaitS", [s](double d) { s->eventTimeline.waitS(d); }); fn("e_eventWaitUntilS", [s](double d) { s->eventTimeline.untilS(d); });
@@ -273,7 +282,7 @@ private:
         var("l", "Pulse", &s->pulse); var("l", "PulseDirection", &s->pulseDir); var("l", "PulseDelay", &s->pulseDelay); var("l", "BeatPulse", &s->beatPulse); var("l", "BeatPulseDelay", &s->beatPulseDelay); var("l", "ShowPlayerTrail", &s->showTrail);
         fn("l_enableRndSideChanges", [l](bool v) { l->rndSides = v; }); fn("l_getLevelTime", [s] { return s->seconds(); }); fn("l_resetTime", [s] { s->resetTime(); }); fn("l_getOfficial", [] { return true; });
         fn("l_setRotation", [s](float v) { s->rotation = v; s->lastRotation = v; }); fn("l_getRotation", [s] { return s->rotation; });
-        fn("l_overrideScore", [this](std::string v) { scoreVar = v; sim->scoreOverridden = true; code("function __score() return " + v + " end"); });
+        fn("l_overrideScore", [this](std::string v) { sim->scoreOverridden = true; code("function __score() return " + v + " end"); });
         fn("l_forceSetPulse", [s](float v) { s->pulse = v; }); fn("l_forceSetBeatPulse", [s](float v) { s->beatPulse = v; s->refreshBeatPulse(); });
         // s_: style
         Style* y = &style;
@@ -312,7 +321,7 @@ private:
         nothing({"shdr_setActiveFragmentShader", "shdr_resetActiveFragmentShader", "shdr_resetAllActiveFragmentShaders", "shdr_setUniformF", "shdr_setUniformFVec2", "shdr_setUniformFVec3", "shdr_setUniformFVec4", "shdr_setUniformI", "shdr_setUniformIVec2", "shdr_setUniformIVec3", "shdr_setUniformIVec4"});
     }
 
-    const PackLibrary& lib; PackLevel level; Sim* sim = nullptr; lua_State* L = nullptr; const Pack* context = nullptr; int depth = 0; std::string scoreVar;
+    const PackLibrary& lib; PackLevel level; Sim* sim = nullptr; lua_State* L = nullptr; const Pack* context = nullptr; int depth = 0; std::string score; std::vector<std::pair<std::string, std::string>> tracked;
 };
 
 } // namespace

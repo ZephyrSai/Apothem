@@ -105,6 +105,6 @@ struct Settings {
     bool needsPost() const { return trip > 0.01f && (echo || split || kaleido); }
 };
 
-enum class Sfx : uint8_t { Move, Select, Back, Start, Stage, Graze, Blink, BlinkReady, Beep, Death, Best, Slow, Count };
+enum class Sfx : uint8_t { Move, Select, Back, Start, Stage, Graze, Blink, BlinkReady, Beep, Death, Best, Slow, Rise, Over, Count };
 
 } // namespace apo

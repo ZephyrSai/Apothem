@@ -1,5 +1,5 @@
 // Apothem for the browser - WebGL2 renderer. Mirrors src/render.mm and src/shaders.metal; the interface itself is HTML.
-import { PI, TAU, RATE, sat, mix, smooth, rad, wrapPi, mixc, needsPost } from './core.js';
+import { PI, TAU, RATE, sat, mix, smooth, rad, wrapPi, mixc, hue, needsPost } from './core.js';
 import { placeTimed, newWall } from './sim.js';
 import { WHITE, alpha, scaled } from './view.js';
 
@@ -18,10 +18,12 @@ const PROJECT = `
 float side(float r, float a, float n) { float h = 3.14159265 / n, d = mod(a + h, 2.0 * h) - h; return r * cos(d) / cos(h); }
 vec3 bend(vec3 p) { float r = length(p.xy); if (r < 95.0) return p; float a = atan(p.y, p.x), k = max(mix(side(r, a, sidesA), side(r, a, sidesB), morph) - 95.0, 0.0), t = twist * (r - 95.0) * 0.001, c = cos(t), s = sin(t);
  p.xy = vec2(p.x * c - p.y * s, p.x * s + p.y * c); p.z -= bowl * (bowl < 0.0 ? 500.0 * (1.0 - exp(-k / 500.0)) : 1500.0 * (1.0 - exp(-k / 1500.0))); p.z += ripple * sin(k * 0.0125 - phase) * min(1.0, k / 170.0); return p; }
-vec4 project(vec3 p) { p = bend(p); vec2 q = vec2(p.x * rot.x - p.y * rot.y, p.x * rot.y + p.y * rot.x);
+// down: straight down the picture, whichever way the field has turned.
+vec4 project(vec3 p, float down) { p = bend(p); vec2 q = vec2(p.x * rot.x - p.y * rot.y, p.x * rot.y + p.y * rot.x + down);
  // tilt.x is how far the field leans, tilt.y which way round it leans.
  vec2 d = vec2(cos(tilt.y), sin(tilt.y)); float ca = cos(tilt.x), sa = sin(tilt.x), l = dot(q, d), z = l * sa + p.z * ca; q += d * (l * ca - p.z * sa - l);
- float D = camera, w = D - z, n = 60.0, f = D + 16000.0, s = 2.0 * D / (768.0 * zoom); q += shake * (w / D); return vec4(q.x * s / aspect, -q.y * s, (2.0 * f * (w - n) - w * (f - n)) / (f - n), w); }
+ float D = camera, w = D - z, n = 60.0, f = D + 16000.0, s = 2.0 * D / (768.0 * zoom); q += shake * (w / D); return vec4(q.x * s / aspect, -q.y * s / skew, (2.0 * f * (w - n) - w * (f - n)) / (f - n), w); }
+vec4 project(vec3 p) { return project(p, 0.0); }
 `;
 const IN = `layout(location=0) in vec3 p; layout(location=1) in vec4 c; layout(location=2) in vec2 uv; out vec4 vc; out vec2 vu; out vec2 vw;
 `;
@@ -29,7 +31,7 @@ const S = {
     world_v: VERT + UNI + PROJECT + IN + `void main() { gl_Position = project(p); vc = c; vu = uv; vw = p.xy; }`,
     solid_f: FRAG + UNI + LIT + `in vec4 vc; in vec2 vu; in vec2 vw; out vec4 o; void main() { vec3 c = vc.rgb * lit(vw); float g = dot(c, vec3(0.3, 0.59, 0.11)); o = vec4(mix(c, vec3(g) * 0.7, gone * 0.75), vc.a); }`,
     glow_f: FRAG + UNI + LIT + `in vec4 vc; in vec2 vu; in vec2 vw; out vec4 o; void main() { float k = sat(1.0 - length(vu)); o = vec4(vc.rgb * vc.a * k * k * lit(vw) * (1.0 - gone * 0.6), 0.0); }`,
-    layer_v: VERT + UNI + PROJECT + IN + `uniform vec4 lcol; uniform vec4 lay; void main() { float n = lay.x - 1.0 - float(gl_InstanceID); gl_Position = project(vec3(p.xy, p.z - lay.y * (n + 1.0))); float a = lcol.a; if (lay.z != 0.0) a = sat(a / lay.z - n * lay.w / 255.0); vc = vec4(lcol.rgb, a); vu = vec2(0.0); vw = vec2(0.0); }`,
+    layer_v: VERT + UNI + PROJECT + IN + `uniform vec4 lcol; uniform vec4 lay; void main() { float n = lay.x - 1.0 - float(gl_InstanceID); gl_Position = project(p, lay.y * (n + 1.0)); float a = lcol.a; if (lay.z != 0.0) a = sat(a / lay.z - n * lay.w / 255.0); vc = vec4(lcol.rgb, a); vu = vec2(0.0); vw = vec2(0.0); }`,
 ground_v: VERT + UNI + PROJECT + `out vec2 w; void main() { int q = gl_VertexID / 6, i = gl_VertexID % 6, seg = int(max(sidesA, sidesB)) * 6; float a = float(q % seg + ((i == 1 || i == 2 || i == 4) ? 1 : 0)) / float(seg) * 6.2831853 + 3.14159265 / sidesB, r = 12000.0 * pow(float(q / seg + ((i == 2 || i == 4 || i == 5) ? 1 : 0)) / 18.0, 2.8);
  w = vec2(cos(a), sin(a)) * r; gl_Position = project(vec3(w, groundZ)); }`,
     ground_f: FRAG + UNI + LIT + `in vec2 w; out vec4 o;
@@ -62,7 +64,7 @@ void main() { float r = length(w), a = atan(w.y, w.x); if (warp > 0.0) a += warp
   vec3 t = texture(trail, e).rgb; float edge = smoothstep(0.10, 0.45, r), amt = fold > 0.0 ? fold * 0.42 * edge : echo * 0.38 * (0.35 + 0.65 * edge); c += t * amt * (1.0 - min(c, vec3(1.0)) * 0.85); }
  o = vec4(c, 1.0); }`,
 };
-const H0 = 58, RINGS = [95, 200, 340, 560, 900, 1500, 3000, 12000], STRIDE = 24, polar2 = (o, a, r) => { o[0] = Math.cos(a) * r; o[1] = Math.sin(a) * r; return o; }, P = (a, r) => [Math.cos(a) * r, Math.sin(a) * r];
+const H0 = 58, CUT = [0, 5.5, 60, 130, 210, 300, 420, 560, 740, 1000], STRIDE = 24, polar2 = (o, a, r) => { o[0] = Math.cos(a) * r; o[1] = Math.sin(a) * r; return o; }, P = (a, r) => [Math.cos(a) * r, Math.sin(a) * r];
 
 export class Renderer {
     constructor(canvas) { this.canvas = canvas; this.gl = null; this.cap = 4096; this.buf = new ArrayBuffer(this.cap * STRIDE); this.f = new Float32Array(this.buf); this.b = new Uint8Array(this.buf); this.n = 0; this.batches = []; this.u = new Float32Array(56); this.w = this.h = 0; this.lost = false; this.copy = newWall(); this.aa = null; this.has = false; this.offset = [0, 0]; this.flatAt = -1; canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; }); canvas.addEventListener('webglcontextrestored', () => { if (this.gl) { this.lost = false; this.setup(); } }); }
@@ -96,21 +98,22 @@ export class Renderer {
     edge(a, b, w, z, c) { const x = b[0] - a[0], y = b[1] - a[1], l = Math.hypot(x, y); if (l < 1e-4) return; const nx = -y / l * w * 0.5, ny = x / l * w * 0.5, p = [a[0] + nx, a[1] + ny], q = [b[0] + nx, b[1] + ny], r = [b[0] - nx, b[1] - ny], s = [a[0] - nx, a[1] - ny]; this.tri(p, q, r, z, c, c, c); this.tri(p, r, s, z, c, c, c); }
     blob(x, y, r, c, z) { const a = x - r, b = x + r, d = y - r, e = y + r; this.vert(a, d, z, c, -1, -1); this.vert(b, d, z, c, 1, -1); this.vert(b, e, z, c, 1, 1); this.vert(a, d, z, c, -1, -1); this.vert(b, e, z, c, 1, 1); this.vert(a, e, z, c, -1, 1); }
     add(pipe, first, depth) { const n = this.n - first; if (n > 0) this.batches.push({ pipe, first, n, depth }); }
-    trail(k, R, z, col, w, pow) { const t = k.trail; for (let i = 0; i + 1 < t.length; ++i) { const l0 = 1 - t[i].y, l1 = 1 - t[i + 1].y; if (l0 <= 0 || l1 <= 0 || Math.abs(t[i].x - t[i + 1].x) > 1) continue; const c0 = alpha(col, pow === 2 ? 0.55 * l0 * l0 : 0.5 * l0), c1 = alpha(col, pow === 2 ? 0.55 * l1 * l1 : 0.5 * l1); this.q4(P(t[i].x, R - w * l0), P(t[i].x, R + w * l0), P(t[i + 1].x, R + w * l1), P(t[i + 1].x, R - w * l1), z, c0, c1); } }
+    trail(k, R, z, col, w) { const t = k.trail; for (let i = 0; i + 1 < t.length; ++i) { const l0 = 1 - t[i].y, l1 = 1 - t[i + 1].y; if (l0 <= 0 || l1 <= 0 || Math.abs(t[i].x - t[i + 1].x) > 1) continue; const c0 = alpha(col, 0.55 * l0 * l0), c1 = alpha(col, 0.55 * l1 * l1); this.q4(P(t[i].x, R - w * l0), P(t[i].x, R + w * l0), P(t[i + 1].x, R + w * l1), P(t[i + 1].x, R - w * l1), z, c0, c1); } }
 
     // ---- world
     world(sim, k, set) {
         this.n = 0; this.flatAt = -1; this.batches.length = 0; this.has = true; this.look = k; const pk = !!k.style, u = this.u, col = (o, c) => { u[o] = c[0]; u[o + 1] = c[1]; u[o + 2] = c[2]; u[o + 3] = c[3]; }, asp = this.w / Math.max(1, this.h); col(0, k.deep); col(4, k.mid); col(8, k.wall); col(12, k.accent);
         // Tall and narrow screens step back so the walls still arrive with the same warning.
         let zoom = 1 / Math.max(0.05, k.zoom); if (asp < 4 / 3) zoom *= Math.max(1, asp < 1 ? 700 / (768 * asp) : 4 / 3 / asp * mix(700 / 1024, 1, sat((asp - 1) * 3)));
-        const shake = this.offset; u.set([Math.cos(k.rot), Math.sin(k.rot), k.pitch, k.az, (k.shakeX + shake[0]) * zoom, (k.shakeY + shake[1]) * zoom, this.w, this.h, zoom, asp, 980, 1, k.time, k.beat, k.kick * k.light, k.trip, k.sidesA, k.sidesB, k.morph, k.wave, set.backdrop], 16);
+        const shake = this.offset; u.set([Math.cos(k.rot), Math.sin(k.rot), k.pitch, k.az, (k.shakeX + shake[0]) * zoom, (k.shakeY + shake[1]) * zoom, this.w, this.h, zoom, asp, 980, pk ? k.squash : 1, k.time, k.beat, k.kick * k.light, k.trip, k.sidesA, k.sidesB, k.morph, k.wave, set.backdrop], 16);
         const ang = mix(sim.lastAngle, sim.angle, sim.justSwapped ? 1 : k.frac); u.set([pk ? 0 : k.dark, ang, sim.radius, 0, k.gone, Math.max(40, k.beatGap), set.warp ? k.trip : 0, set.depth && !pk ? -H0 : 0, 0, 0, k.waveAmt, k.bowl, k.twist, k.ripple, k.phase, k.leadAt, k.leadAmt * k.light, k.burst], 37); const back = (1 - k.frac) / RATE;
         if (pk) this.packWorld(sim, k, set, ang, back * 60); else this.lightWorld(sim, k, set, ang, back);
     }
     lightWorld(sim, k, set, ang, back) {
         this.batches.push({ pipe: 'ground', first: 0, n: 18 * 36 * Math.max(k.sidesA, k.sidesB), depth: false }); const H = set.depth ? H0 * k.lift : 0, R = sim.radius, now = sim.seconds() - (sim.dead ? 0 : back), W = sim.walls; for (const w of W) if (w.timed) placeTimed(w, now, R, 1 / Math.cos(w.half));
         let f = this.n; if (set.glow) { for (const w of W) { const r = w.rad, g = w.ang; if (r[0] < R * 0.55 || r[0] > 1150) continue; const c = alpha(k.wall, 0.50 * sat(1.25 - (r[0] - R) / 620)), a = P(g[0], r[0]), b = P(g[1], r[1]), d = P(g[1], r[1] - 74), e = P(g[0], r[0] - 74); this.vert(a[0], a[1], -H, c, 0, 0); this.vert(b[0], b[1], -H, c, 0, 0); this.vert(d[0], d[1], -H, c, 0, 1); this.vert(a[0], a[1], -H, c, 0, 0); this.vert(d[0], d[1], -H, c, 0, 1); this.vert(e[0], e[1], -H, c, 0, 1); } this.add('glow', f, false); }
-        f = this.n; for (const w of W) this.wall(w, k, H, R); this.add('solid', f, true); f = this.n; this.iris(k, R * k.punch); this.orbit(k, R, ang); this.add('solid', f, false);
+        const F = sim.freeWalls, was = sim.dead ? 0 : back * RATE; if (set.glow && F.length) { f = this.n; for (const w of F) if (w.alive) this.pillarGlow(w, k, H, was); this.add('glow', f, false); }
+        f = this.n; for (const w of W) this.wall(w, k, H, R); for (const w of F) if (w.alive) this.pillar(w, k, H, was); this.add('solid', f, true); f = this.n; this.iris(k, R * k.punch); this.orbit(k, R, ang); this.add('solid', f, false);
         if (set.glow) { f = this.n; this.blob(0, 0, R * 0.9 * (0.5 + 0.5 * k.iris) * 1.5, alpha(mixc(k.accent, WHITE, 0.35), 0.30 + 0.08 * k.kick + 0.25 * k.iris), 1); this.add('glow', f, false); }
         this.mote(sim, k, set, ang, R);
     }
@@ -120,8 +123,19 @@ export class Renderer {
         this.q4(a, b, P(g[1], ri + lip), P(g[0], ri + lip), 0.6, hot, hot); if (H > 0) this.face(a, b, H, top, bot);
         for (let i = 1; i <= n; ++i) { const t = i / n, r = mix(ri, ro, t), c = P(mix(g[1], g[2], t), r), d = P(mix(g[0], g[3], t), r), c1 = mixc(near, far, t); this.q4(a, b, c, d, 0, c0, c1); if (H > 0) { if (!(w.join & 1)) this.face(d, a, H, side, bot); if (!(w.join & 2)) this.face(b, c, H, side, bot); if (i === n) this.face(c, d, H, scaled(top, 0.4), bot); } a = d; b = c; c0 = c1; }
     }
-    // Long walls are cut into pieces, so they bend with the field.
-    strip(a, b, c, d, col) { const n = Math.min(12, Math.max(1, Math.ceil(Math.hypot(d[0] - a[0], d[1] - a[1]) / 150))), at = (p, q, t) => [mix(p[0], q[0], t), mix(p[1], q[1], t)]; let l = a, r = b; for (let i = 1; i <= n; ++i) { const x = i === n ? d : at(a, d, i / n), y = i === n ? c : at(b, c, i / n); this.q4(l, r, y, x, 0, col, col); l = x; r = y; } }
+    // A pillar of light, brightest where it frames the tunnel. Its light also falls into the opening, joined to that of its neighbours.
+    ends(w, was) { const p = w.p, o = w.old, at = i => p[i] + (o[i] - p[i]) * was, ax = at(0), ay = at(1), nx = (at(2) - ax) / 18, ny = (at(3) - ay) / 18, s = (p[6] - p[0]) * -ny + (p[7] - p[1]) * nx < 0 ? -1 : 1; return [ax, ay, nx, ny, -ny * s, nx * s]; }
+    pillarGlow(w, k, H, was) {
+        const [ax, ay, nx, ny, ux, uy] = this.ends(w, was), g = w.c[0], near = sat(1.2 - Math.hypot(ax, ay) / 640) * g[3]; if (near <= 0) return; const c = alpha(k.wall, (g[0] ? 0.42 : 0.30) * near), x0 = ax - nx * 14, y0 = ay - ny * 14, x1 = ax + nx * 32, y1 = ay + ny * 32, dx = -ux * 46, dy = -uy * 46;
+        this.vert(x0, y0, -H, c, 0, 0); this.vert(x1, y1, -H, c, 0, 0); this.vert(x1 + dx, y1 + dy, -H, c, 0, 1); this.vert(x0, y0, -H, c, 0, 0); this.vert(x1 + dx, y1 + dy, -H, c, 0, 1); this.vert(x0 + dx, y0 + dy, -H, c, 0, 1);
+    }
+    pillar(w, k, H, was) {
+        const [ax, ay, nx, ny, ux, uy] = this.ends(w, was), g = w.c[0], body = g[0] ? mixc(k.wall, k.hot, 0.35) : k.wall, left = ax * nx + ay * ny > -9, at = (o, d) => [ax + nx * o + ux * d, ay + ny * o + uy * d];
+        const tone = p => { const r = Math.hypot(p[0], p[1]); return [mix(0.95, 0.16, smooth((r - 90) / 300)), g[3] * (1 - sat((r - 780) / 340))]; }, ink = (t, x) => alpha(scaled(body, t[0] * x), t[1]);
+        let p = at(0, 0), q = at(18, 0), tp = tone(p), tq = tone(q); for (let i = 0; i < 9; ++i) { if (i && Math.hypot(p[0], p[1]) > 1120) break; const s = at(0, CUT[i + 1]), r = at(18, CUT[i + 1]), ts = tone(s), tr = tone(r);
+            if (!i) { const h = alpha(k.hot, tp[1]); this.q4(p, q, r, s, 0.6, h, h); if (H > 0) this.face(p, q, H, ink(tp, 0.58), ink(tp, 0.22)); } else this.q4(p, q, r, s, 0, ink(tp, 1), ink(ts, 1));
+            if (H > 0) { const u = left ? p : q, v = left ? s : r, a = left ? tp : tq, b = left ? ts : tr, d = ink(b, 0.14), e = ink(a, 0.42); this.vert(u[0], u[1], 0, e, 0, 0); this.vert(v[0], v[1], 0, ink(b, 0.42), 0, 0); this.vert(v[0], v[1], -H, d, 0, 0); this.vert(u[0], u[1], 0, e, 0, 0); this.vert(v[0], v[1], -H, d, 0, 0); this.vert(u[0], u[1], -H, ink(a, 0.14), 0, 0); } p = s; q = r; tp = ts; tq = tr; }
+    }
     iris(k, R) {
         const rp = R * 0.70, n0 = k.sidesA, n1 = k.sidesB, n = Math.min(Math.max(n0, n1), 12), m = smooth(k.morph), at = (i, q) => (Math.min(Math.floor(i * q / n + 0.001), q) + 0.5) * TAU / q, open = 0.16 + 0.62 * k.iris + 0.02 * k.kick, tw = (1 - open) * 1.25, v = [], h = [];
         for (let i = 0; i < n; ++i) { const a = mix(at(i, n0), at(i, n1), m) - TAU / n * 0; v.push(P(a, rp)); h.push(P(a + tw, rp * open)); }
@@ -131,25 +145,28 @@ export class Renderer {
         if (k.flare > 0.001) { const c = alpha(k.flareOn > 0.01 ? mixc(k.accent, WHITE, 0.5) : k.accent, 0.95); for (let i = 0; i < 48; ++i) { if ((i + 0.5) / 48 > k.flare) break; const a0 = -PI / 2 + TAU * i / 48 + 0.012, a1 = -PI / 2 + TAU * (i + 1) / 48 - 0.012; this.q4(P(a0, R * 0.80), P(a1, R * 0.80), P(a1, R * 0.85), P(a0, R * 0.85), 1.3, c, c); } }
     }
     orbit(k, R, ang) { for (let i = 0; i < 72; ++i) { const a = i * TAU / 72, d = Math.abs(wrapPi(a - ang)), al = 0.10 + 0.55 * Math.exp(-d * d * 14), big = i % 6 === 0, q = big ? 4 : 1.8; this.edge(P(a, R - q), P(a, R + q), big ? 1.3 : 0.9, 1.1, alpha(k.hot, al * (big ? 1 : 0.7))); } }
-    sparks(k, z) { for (const p of k.sparks) { const l = 1 - p.life / p.span; if (l > 0) this.blob(p.x, p.y, p.size * (0.5 + l), alpha(p.c, p.c[3] * l), z ? 3 : 0); } }
+    sparks(k) { for (const p of k.sparks) { const l = 1 - p.life / p.span; if (l > 0) this.blob(p.x, p.y, p.size * (0.5 + l), alpha(p.c, p.c[3] * l), 3); } }
     kite(at, t, tip, side, back, spread, z, c, tail) { const a = P(t, tip), l = P(t - spread, side), r = P(t + spread, side), b = P(t + PI, back), o = q => [at[0] + q[0], at[1] + q[1]]; this.tri(o(a), o(l), o(r), z, c, tail, tail); this.tri(o(l), o(b), o(r), z, tail, tail, tail); }
     mote(sim, k, set, ang, R) {
-        let f = this.n; const at = P(ang, R), ac = k.accent; if (set.trail) this.trail(k, R, 2, ac, 5, 2); if (set.glow && !sim.dead) this.blob(at[0], at[1], 34 + 3 * k.kick, alpha(ac, 0.55), 2); this.sparks(k, true); this.add('glow', f, false); if (sim.dead) return;
+        let f = this.n; const at = P(ang, R), ac = k.accent; if (set.trail) this.trail(k, R, 2, ac, 5); if (set.glow && !sim.dead) this.blob(at[0], at[1], 34 + 3 * k.kick, alpha(ac, 0.55), 2); this.sparks(k); this.add('glow', f, false); if (sim.dead) return;
         f = this.n; const t = ang + sim.tiltDir * rad(17), dark = scaled(k.deep, 0.35); this.kite(at, t, 14, 9.6, 7.6, rad(102), 2, dark, dark); this.kite(at, t, 11, 6.6, 4.6, rad(102), 2.4, WHITE, mixc(ac, WHITE, 0.45));
         if (k.blinkReady > 0) { const o = P(ang + PI, R), g = alpha(ac, 0.55 * k.blinkReady); for (let i = 0; i < 4; ++i) { const p = P(i * PI / 2, 7), q = P((i + 1) * PI / 2, 7); this.edge([o[0] + p[0], o[1] + p[1]], [o[0] + q[0], o[1] + q[1]], 1.2, 1.2, g); } } this.add('solid', f, false);
     }
+    // Pack levels, drawn in the order and with the sizes Open Hexagon uses: floor, copies below, trail, walls, cap, centre, player.
     packWorld(sim, k, set, ang, bt) {
-        const y = k.style, n = sim.ls.sides, div = TAU / n, R = sim.radius, mono = set.contrast, O = [0, 0], X = [0, 0], Y = [0, 0]; let f = this.n;
+        const y = k.style, n = sim.ls.sides, div = TAU / n, R = sim.radius, pr = R * 0.75, mono = set.contrast, O = [0, 0], X = [0, 0], Y = [0, 0], plus = (o, p) => [o[0] + p[0], o[1] + p[1]]; let f = this.n;
         const floor = []; for (let i = 0; i < n; ++i) { const c = set.backdrop === 0 || mono ? [0.02, 0.02, 0.02, 1] : y.bg(i); floor.push(i % 2 === 0 && i === n - 1 && sim.ls.darkenUneven ? scaled(c, 1 / 1.4) : c); } const mean = [0, 1, 2, 3].map(q => floor.reduce((t, c) => t + c[q], 0) / n);
-        for (let i = 0; i < n; ++i) { let c = mixc(floor[i], mean, k.even); if (set.backdrop === 1) c = scaled(c, 0.8); c = scaled(alpha(c, 1), 1 + 0.04 * k.kick * k.trip); const a = rad(y.bgRot) + div * i, hit = 1 + (i & 1 ? 0.03 : 0.10) * k.kick * k.light * Math.min(1.2, k.trip) * (mono ? 0 : 1), c1 = scaled(c, hit), dim = set.backdrop === 2 && !mono ? 0.62 : 1; let p0 = O, p1 = O, was = c1; for (let j = 0; j < RINGS.length; ++j) { const q0 = P(a + div / 2, RINGS[j]), q1 = P(a - div / 2, RINGS[j]), q = sat(RINGS[j] / 1600), e = scaled(mixc(c1, c, q), mix(1, dim, q)); if (j) this.tri(p0, q0, q1, 0, was, e, e); if (j) this.tri(p0, q1, p1, 0, was, e, was); else this.tri(O, q0, q1, 0, was, e, e); p0 = q0; p1 = q1; was = e; } } this.add('solid', f, false);
-        const w0 = this.n, wc = mono ? WHITE : y.calc(y.wall); for (const w of sim.walls) { const c = w.hueMod !== 0 && !mono ? shift(wc, w.hueMod) : wc, back = w.speed.v * 5 * bt, ca = w.curve.v / 60 * bt, p = [0, 1, 2, 3].map(i => P(w.ang[i] - ca, w.rad[i] < R * 0.5 ? w.rad[i] : w.rad[i] + back)); this.strip(p[0], p[1], p[2], p[3], c); }
+        for (let i = 0; i < n; ++i) { const c = alpha(mixc(floor[i], mean, k.even), 1), a = rad(y.bgRot) + div * i, h = div * 0.50005; this.tri(O, polar2(X, a + h, 4500), polar2(Y, a - h, 4500), 0, c, c, c); } this.add('solid', f, false);
+        const w0 = this.n, wc = mono ? WHITE : y.calc(y.wall); for (const w of sim.walls) { const c = w.hueMod !== 0 && !mono ? shift(wc, w.hueMod) : wc, back = w.speed.v * 5 * bt, ca = w.curve.v / 60 * bt, p = [0, 1, 2, 3].map(i => P(w.ang[i] - ca, w.rad[i] < R * 0.5 ? w.rad[i] : w.rad[i] + back)); this.q4(p[0], p[1], p[2], p[3], 0, c, c); }
         for (const w of sim.freeWalls) if (w.alive) { const p = w.p, c = w.c; for (const i of [0, 1, 2, 0, 2, 3]) this.vert(p[i * 2], p[i * 2 + 1], 0, c[i], 0, 0); }
-        const w1 = this.n, mc = mono ? WHITE : y.mainCol(), pr = R * 0.75; for (let i = 0; i < n; ++i) { const a = div * i; this.q4(P(a - div / 2, pr), P(a + div / 2, pr), P(a + div / 2, pr + 5), P(a - div / 2, pr + 5), 0, mc, mc); }
-        const p1 = this.n, pc = mono ? [1, 0.85, 0.2, 1] : y.calc(y.player); if (!sim.dead) this.kite(P(ang, R), ang + sim.tiltDir * rad(17), 9.5, 7.4, 3.4, rad(104), 0, pc, pc); const t1 = this.n;
+        const w1 = this.n, mc = mono ? WHITE : y.mainCol(), pc = mono ? [1, 0.85, 0.2, 1] : k.body, at = P(ang, sim.dead ? R - 7.3 : R), ring = (o, m, r, wide, c) => { for (let i = 0; i < m; ++i) { const a = TAU / m * i, h = PI / m; this.q4(plus(o, P(a - h, r)), plus(o, P(a + h, r)), plus(o, P(a + h, r + wide)), plus(o, P(a - h, r + wide)), 0, c, c); } };
+        ring(O, n, pr, 5, mc); if (k.deadHue >= 0) ring(at, 6, k.deadHue / 8, k.deadHue / 20, mono ? pc : hue((360 - k.deadHue) / 360));
+        const p1 = this.n, t = ang + k.lean * rad(24), side = 7.3 + k.wide; this.tri(plus(at, P(t, 7.3)), plus(at, P(t - rad(100), side)), plus(at, P(t + rad(100), side)), 0, pc, pc, pc); const t1 = this.n;
         const cap = mono ? [0, 0, 0, 1] : y.capCol(); for (let i = 0; i < n; ++i) { const a = div * i; this.tri(polar2(X, a - div / 2, pr), polar2(Y, a + div / 2, pr), O, 0, cap, cap, cap); } const c1 = this.n;
-        const effect = set.depth ? y.skew * sim.pulse3D * Math.max(0.35, k.trip) / 0.7 : 0; 
-        if (set.depth && y.depth >= 1) { const step = Math.min(1100 / Math.min(60, y.depth), Math.max(y.spacing * y.persp * effect * 3.6 * 1.4 / Math.max(0.35, Math.sin(k.pitch)), y.spacing * 5 * (1 + 0.08 * k.kick))), cnt = Math.min(60, Math.floor(y.depth)), own = y.over[3] <= 0, dk = y.darken, stack = (a, b, c) => { if (b > a) this.batches.push({ pipe: 'stack', first: a, n: b - a, depth: false, col: dk ? [c[0] / dk, c[1] / dk, c[2] / dk, c[3]] : [0, 0, 0, 0], lay: [cnt, step, y.alphaMult, y.alphaFall] }); }, o = mono ? [0.5, 0.5, 0.5, 1] : y.overCol(); stack(w0, w1, own && !mono ? wc : o); stack(w1, p1, o); stack(p1, t1, own && !mono ? pc : o); }
-        f = this.n; if (set.trail && sim.showTrail) this.trail(k, R, 0, pc, 3, 1); this.sparks(k, false); this.add('glow', f, false); const solid = (a, b) => { if (b > a) this.batches.push({ pipe: 'solid', first: a, n: b - a, depth: false }); }; solid(w0, w1); solid(t1, c1); solid(w1, p1); solid(p1, t1);
+        if (set.depth && y.depth >= 1) { const cnt = Math.min(100, Math.floor(y.depth)), step = y.spacing * y.persp * k.effect * 3.6 * 1.4, own = y.over[3] <= 0 && !mono, dk = y.darken, stack = (a, b, c) => { if (b > a) this.batches.push({ pipe: 'stack', first: a, n: b - a, depth: false, col: dk ? [c[0] / dk, c[1] / dk, c[2] / dk, c[3]] : [0, 0, 0, 0], lay: [cnt, step, y.alphaMult, y.alphaFall] }); }, o = mono ? [0.5, 0.5, 0.5, 1] : y.overCol(); stack(w0, w1, own ? wc : o); stack(w1, p1, o); stack(p1, t1, own ? pc : o); }
+        f = this.n; if (set.trail && sim.showTrail) { const tr = k.trail, o = R + 2.4; for (let i = 0; i + 1 < tr.length; ++i) { const l0 = 1 - tr[i].y, l1 = 1 - tr[i + 1].y; if (l0 <= 0 || l1 <= 0 || Math.abs(tr[i].x - tr[i + 1].x) > 1) continue; const h0 = 3.4 + 3 * l0, h1 = 3.4 + 3 * l1; this.q4(P(tr[i].x, o - h0), P(tr[i].x, o + h0), P(tr[i + 1].x, o + h1), P(tr[i + 1].x, o - h1), 0, alpha(pc, 0.5 * l0), alpha(pc, 0.5 * l1)); } }
+        for (const p of k.sparks) { const r = p.size * Math.pow(0.98, 240 * p.life), c = alpha(p.c, p.c[3] * (1 - p.life / p.span)), q = [p.x, p.y]; for (let i = 0; i < 10; ++i) this.tri(q, plus(q, P(i * TAU / 10, r)), plus(q, P((i + 1) * TAU / 10, r)), 0, c, c, c); } this.add('solid', f, false);
+        const solid = (a, b) => { if (b > a) this.batches.push({ pipe: 'solid', first: a, n: b - a, depth: false }); }; solid(w0, w1); solid(t1, c1); solid(w1, p1); solid(p1, t1);
     }
 
     // ---- plain shapes on top of everything, in page pixels
@@ -164,10 +181,17 @@ export class Renderer {
         for (const b of this.batches) { if (b.depth !== depth) { depth = b.depth; if (depth) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST); } if (b.pipe !== now) { now = b.pipe; gl.useProgram(this.p[now]); if (now === 'ground') gl.disable(gl.BLEND); else { gl.enable(gl.BLEND); if (now === 'glow') gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); else gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); } }
             if (now === 'stack') { gl.uniform4fv(this.lcol, b.col); gl.uniform4fv(this.lay, b.lay); gl.drawArraysInstanced(gl.TRIANGLES, b.first, b.n, b.lay[0]); } else gl.drawArrays(gl.TRIANGLES, b.first, b.n); }
         gl.disable(gl.DEPTH_TEST); if (!post) { this.top(vao); return; } gl.disable(gl.BLEND); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.sfbo); gl.blitFramebuffer(0, 0, this.w, this.h, 0, 0, this.w, this.h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
-        const s = this.set, q = k.trip, pass = (to, w, h, x, a, b) => { gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.viewport(0, 0, w, h); gl.useProgram(x.p); gl.uniform4f(x.a0, this.w, this.h, s.echo ? q : 0, s.split ? q : 0); gl.uniform4f(x.a1, s.kaleido ? q : 0, 0.010 * q, 0.985 - 0.006 * k.kick * q, k.kick); if (x.time) gl.uniform1f(x.time, k.time); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, b); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, a); gl.drawArrays(gl.TRIANGLES, 0, 3); }; gl.bindVertexArray(this.empty);
-        if (s.echo || s.kaleido) { pass(t.e1, t.hw, t.hh, this.post.echo, t.scene, t.t0); [t.e0, t.e1, t.t0, t.t1] = [t.e1, t.e0, t.t1, t.t0]; } pass(null, this.w, this.h, this.post.post, t.scene, t.t0); this.top(vao);
+        // Open Hexagon levels stay free of trails, split and mirrors.
+        const s = this.set, q = k.style ? 0 : k.trip, pass = (to, w, h, x, a, b) => { gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.viewport(0, 0, w, h); gl.useProgram(x.p); gl.uniform4f(x.a0, this.w, this.h, s.echo ? q : 0, s.split ? q : 0); gl.uniform4f(x.a1, s.kaleido ? q : 0, 0.010 * q, 0.985 - 0.006 * k.kick * q, k.kick); if (x.time) gl.uniform1f(x.time, k.time); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, b); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, a); gl.drawArrays(gl.TRIANGLES, 0, 3); }; gl.bindVertexArray(this.empty);
+        if (k.style) t.old = true; else if (t.old) { t.old = false; gl.clearColor(0, 0, 0, 1); for (const e of [t.e0, t.e1]) { gl.bindFramebuffer(gl.FRAMEBUFFER, e); gl.clear(gl.COLOR_BUFFER_BIT); } }
+        if (!k.style && (s.echo || s.kaleido)) { pass(t.e1, t.hw, t.hh, this.post.echo, t.scene, t.t0); [t.e0, t.e1, t.t0, t.t1] = [t.e1, t.e0, t.t1, t.t0]; } pass(null, this.w, this.h, this.post.post, t.scene, t.t0); this.top(vao);
     }
     top(vao) { const gl = this.gl, n = this.n - this.flatAt; if (this.flatAt < 0 || n <= 0) return; gl.bindVertexArray(vao.v); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.useProgram(this.p.flat); gl.uniform2f(this.fsize, this.cw, this.ch); gl.drawArrays(gl.TRIANGLES, this.flatAt, n); }
     close() { const x = this.gl && this.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); this.gl = null; }
 }
-function shift(c, h) { const u = Math.cos(h * PI / 180), w = Math.sin(h * PI / 180), [r, g, b, a] = c; return [sat((.299 + .701 * u + .168 * w) * r + (.587 - .587 * u + .330 * w) * g + (.114 - .114 * u - .497 * w) * b), sat((.299 - .299 * u - .328 * w) * r + (.587 + .413 * u + .035 * w) * g + (.114 - .114 * u + .292 * w) * b), sat((.299 - .3 * u + 1.25 * w) * r + (.587 - .588 * u - 1.05 * w) * g + (.114 + .886 * u - .203 * w) * b), a]; }
+// The original's hue change, whole numbers and overflow included: that is where its curving walls get their colours from.
+const byte = v => (Math.trunc(v) & 255) / 255;
+function shift(c, h) {
+    const t = h * 3.14 / 180, u = Math.cos(t), w = Math.sin(t), r = Math.floor(c[0] * 255 + 0.01), g = Math.floor(c[1] * 255 + 0.01), b = Math.floor(c[2] * 255 + 0.01);
+    return [byte((.701 * u + .168 * w) * r + (-.587 * u + .330 * w) * g + (-.114 * u - .497 * w) * b), byte((-.299 * u - .328 * w) * r + (.413 * u + .035 * w) * g + (-.114 * u + .292 * w) * b), byte((-.3 * u + 1.25 * w) * r + (-.588 * u - 1.05 * w) * g + (.886 * u - .203 * w) * b), 1];
+}

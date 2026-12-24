@@ -48,6 +48,8 @@ void Synth::sfx(float& L, float& R) {
             case Sfx::Beep: o = (tone(base) + 0.3f * tone2(base * 1.5f)) * std::exp(-t * 20) * 0.13f; attack = 300; end = 0.25f; break;
             case Sfx::Death: { float n = noise(), f = 30 + 210 * std::exp(-t * 6); s.lp += (n - s.lp) * (0.02f + 0.4f * std::exp(-t * 9)); o = soft(tone(f) * 1.6f) * std::exp(-t * 3) * 0.66f + s.lp * std::exp(-t * 4.5f) * 0.7f; end = 1.6f; break; }
             case Sfx::Best: { static const float iv[6] = {1, 1.5f, 2, 3, 4, 6}; int k = std::min(5, (int)(t / 0.09f)); float q = t - k * 0.09f; o = (tone(base * iv[k]) + 0.3f * tone2(base * iv[k] * 2)) * std::exp(-q * 5) * 0.17f; pan = 0.5f * std::sin(k * 2.f); end = 1.5f; break; }
+            case Sfx::Rise: { const int k = t < 0.09f ? 0 : 1; const float q = t - k * 0.09f, f = base * (k ? 1.5f : 1); o = (tone(f) + 0.3f * tone2(f * 2)) * std::exp(-q * 11) * 0.15f; attack = 260; end = 0.55f; break; }
+            case Sfx::Over: { static const float iv[3] = {1, 0.84f, 0.5f}; const int k = std::min(2, (int)(t / 0.16f)); const float q = t - k * 0.16f; o = (tone(base * iv[k]) + 0.25f * tone2(base * iv[k] * 2)) * std::exp(-q * 6) * 0.15f; attack = 160; end = 1.1f; break; }
             case Sfx::Slow: { float f = s.v > 0 ? 620 * std::exp(-t * 5) + 70 : 90 + 420 * sat(t * 4); o = tone(f) * std::exp(-t * 7) * 0.22f; attack = 200; end = 0.5f; break; }
             default: break;
         }

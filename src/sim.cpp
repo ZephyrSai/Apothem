@@ -19,14 +19,14 @@ bool Timeline::step(int64_t now) {
     return true;
 }
 
-Sim::Sim(std::unique_ptr<Director> d, uint64_t seed, float dm, bool prac)
-    : dir(std::move(d)), rng(seed), fxRng(seed ^ 0xA5A5A5A5ull), difficulty(dm), practice(prac) {
+Sim::Sim(std::unique_ptr<Director> d, uint64_t seed, float dm, bool prac, bool fresh)
+    : dir(std::move(d)), rng(seed), fxRng(seed ^ 0xA5A5A5A5ull), difficulty(dm), practice(prac), first(fresh) {
     walls.reserve(256); events.reserve(16);
     swapTimer = swapCooldown();
     dir->init(*this);
     ls.sides = std::max(3, ls.sides);
     pulseDelay += ls.pulseInitialDelay; beatPulseDelay += ls.beatPulseInitialDelay;
-    swapTimer = swapCooldown();
+    if (dir->native()) swapTimer = swapCooldown();
     refreshBeatPulse();
 }
 
@@ -48,12 +48,13 @@ void Sim::spawnWall(int side, float thickness, SpeedData sp, SpeedData cu, float
 void Sim::setSides(int n) { sound(Sfx::Beep); ls.sides = std::max(3, n); }
 
 void Sim::incrementDifficulty() {
+    if (!dir->native()) sound(Sfx::Stage);
     float sg = ls.rotationSpeed > 0 ? 1.f : -1.f;
     ls.rotationSpeed += ls.rotationSpeedInc * sg;
     if (std::abs(ls.rotationSpeed) > ls.rotationSpeedMax) ls.rotationSpeed = ls.rotationSpeedMax * sg;
     ls.rotationSpeed = -ls.rotationSpeed;
     fastSpin = ls.fastSpin;
-    sound(Sfx::Stage);
+    if (dir->native()) sound(Sfx::Stage);
 }
 
 void Sim::addMessage(std::string m, double d, bool snd) {
@@ -64,7 +65,7 @@ void Sim::addMessage(std::string m, double d, bool snd) {
 }
 
 void Sim::swapPlayer(bool snd) {
-    angle += kPi; lastAngle = angle;
+    angle += kPi; if (dir->native()) lastAngle = angle;
     dir->swapped(*this);
     events.push_back({Event::Swap, Sfx::Blink, {}, 0});
     if (snd) sound(Sfx::Blink);
@@ -72,10 +73,11 @@ void Sim::swapPlayer(bool snd) {
 
 void Sim::kill(bool force) {
     if (dead) return;
+    const bool own = dir->native(); if (!own && hitFlash < 0.9f) sound(Sfx::Death);       // a wall that keeps touching does not start the sound over and over
     hitFlash = 1;
     dir->preDeath(*this);
-    if (!force && (practice || ls.tutorial)) { sound(Sfx::Graze); return; }
-    sound(Sfx::Death);
+    if (!force && (practice || ls.tutorial)) { if (own) sound(Sfx::Graze); return; }
+    if (own) sound(Sfx::Death);
     dir->death(*this);
     dead = true; deathTime = seconds(); flash = 255; flashCol = {1, 1, 1, 1};
     events.push_back({Event::Death, Sfx::Death, {}, (float)deathTime});
@@ -125,6 +127,51 @@ void placeTimed(Wall& w, double now, float R, float apoScale) {
     w.ang[0] = w.baseAng - w.half + w.offIn + si; w.ang[1] = w.baseAng + w.half + w.offIn + si;
     w.ang[2] = w.baseAng + w.half + w.offOut + so; w.ang[3] = w.baseAng - w.half + w.offOut + so;
     w.rad[0] = w.rad[1] = ri; w.rad[2] = w.rad[3] = ro;
+}
+
+// What happens when the player touches a wall in an Open Hexagon level. Follows the rules of CPlayer::push,
+// CWall::update and CCustomWallManager::handleCollision in SSVOpenHexagon 2.1.7 (Academic Free License 3.0):
+// standing still in a wall is fatal unless the wall itself pushes the player out; moving slides along its nearest side.
+static float cross(V2 a, V2 b) { return a.x * b.y - a.y * b.x; }
+static float len2(V2 a) { return a.x * a.x + a.y * a.y; }
+static V2 unit(V2 a) { const float l = std::sqrt(len2(a)); return l > 0 ? a * (1 / l) : V2{}; }
+static bool inside(const V2 p[4], V2 q) {
+    const float a = cross(p[1] - p[0], q - p[0]), b = cross(p[2] - p[1], q - p[1]), c = cross(p[3] - p[2], q - p[2]), d = cross(p[0] - p[3], q - p[3]);
+    return (a <= 0 && b <= 0 && c <= 0 && d <= 0) || (a >= 0 && b >= 0 && c >= 0 && d >= 0);
+}
+static bool meets(V2 p, V2 q, float rr, V2 near, V2& out) {       // where the line through p and q crosses the player's circle, on the side closer to `near`
+    const float dx = q.x - p.x, dy = q.y - p.y, a = dx * dx + dy * dy, b = 2 * (dx * p.x + dy * p.y), c = p.x * p.x + p.y * p.y - rr, d = b * b - 4 * a * c; if (d < 0) return false;
+    auto at = [&](float t) { return V2{p.x + t * dx, p.y + t * dy}; }; if (d < 1e-4f) { out = at(-b / (2 * a)); return true; }
+    const float s = std::sqrt(d); const V2 u = at((-b + s) / (2 * a)), v = at((-b - s) / (2 * a)); out = len2(u - near) > len2(v - near) ? v : u; return true;
+}
+void Sim::packWalls(int move) {
+    const float R = radius, half = R * 0.5f, limit = ls.wallSpawnDistance * 1.1f; V2 pos, start, last; float safe = 0;
+    auto place = [&] { pos = start = polar(angle, R); last = polar(lastAngle, R); safe = len2(last - polar(lastAngle + stride, R)) + 32; };
+    auto turnTo = [&](V2 p) { angle = lastAngle + wrapPi(std::atan2(p.y, p.x) - lastAngle); place(); };
+    // True when there is no way out.
+    auto push = [&](const V2* p, V2 shove, float rr, int skip, int every) {
+        if (!move && !moved) { V2 to = pos + shove; turnTo(to + unit(to - start)); return inside(p, pos); }
+        V2 to = last + shove; if (inside(p, to)) return true; bool ok = false; float best = safe;
+        for (int i = 0, j = 3; i < 4; i += every, j = i - 1) { V2 q; if (j != skip && meets(p[i], p[j], rr, to, q)) { const float d = len2(q - to); if (d < best) { to = q; ok = true; best = d; } } }
+        if (!ok) return true; turnTo(to + unit(to - start) * 0.5f); return false;
+    };
+    place(); bool any = false; V2 p[4]; auto corners = [&](const Wall& w) { for (int i = 0; i < 4; ++i) p[i] = polar(w.ang[i], w.rad[i]); };
+    for (Wall& w : walls) {
+        w.speed.step(kFt); w.curve.step(kFt); int centre = 0, out = 0; const float d = w.speed.v * 5.f * kFt, turn = w.curve.v / 60.f * kFt; float far = 0;
+        for (int i = 0; i < 4; ++i) { const V2 c = polar(w.ang[i], w.rad[i]); const float x = std::abs(c.x), y = std::abs(c.y); if (x < half && y < half) ++centre; else { if (x > limit || y > limit) ++out; w.rad[i] = std::max(0.f, w.rad[i] - d); } w.ang[i] += turn; far = std::max(far, w.rad[i]); }
+        w.dead = centre == 4 || out == 4; if (dead || far < R * 0.9f || std::min({w.rad[0], w.rad[1], w.rad[2], w.rad[3]}) * 0.2f > R) continue;
+        corners(w); if (!inside(p, pos)) continue; any = true;
+        V2 shove{}; if (turn != 0 && (turn > 0 ? 1 : -1) != move) { const float c = std::cos(turn), s = std::sin(turn); shove = V2{pos.x * c - pos.y * s, pos.x * s + pos.y * c} - pos; }
+        if (justSwapped || push(p, shove, R * R + 8, -1, 2)) kill(false);
+    }
+    if (any && !dead) for (const Wall& w : walls) { corners(w); if (inside(p, pos)) { kill(false); if (dead) break; } }
+    if (dead) return;
+    auto shoved = [&](const FreeWall& w) {        // a side that sweeps across the player carries the player along
+        V2 v{}; for (int i = 0, j = 3; i < 4; j = i++) { if (j == w.killSide) continue; const V2 q[4] = {w.p[i], w.old[i], w.old[j], w.p[j]}; if (!inQuad(q, last)) continue; V2 a, b; if (meets(w.old[i], w.old[j], R * R, last, a) && meets(w.p[i], w.p[j], R * R, last, b)) { v = b - a; const V2 n = unit(v), m = unit(last); if (std::abs(n.x * m.x + n.y * m.y) > 0.15f) v = {}; } break; }
+        return push(w.p, v, R * R, w.killSide, 1);
+    };
+    auto touching = [&](const FreeWall& w) { return w.alive && w.collide && inside(w.p, pos); };
+    for (int round = 0; round < 3; ++round) { bool hit = false; for (const FreeWall& w : freeWalls) if (touching(w)) { if (round == 2 || (round == 0 && (justSwapped || w.deadly)) || shoved(w)) { kill(false); return; } hit = true; } if (!hit) return; }
 }
 
 void Sim::moveWalls(int) {
@@ -186,13 +233,13 @@ void Sim::step(Input in) {
     if (!started) return;
     ++ticks; lastRotation = rotation; const float ft = kFt;
     if (flash > 0) flash = std::max(0.f, flash - 3 * ft);
-    hitFlash = std::max(0.f, hitFlash - ft / 40.f);
-    lastAngle = angle; justSwapped = false; lastInput = in;
+    hitFlash = std::max(0.f, hitFlash - ft / (dir->native() ? 40.f : 100.f));
+    lastAngle = angle; justSwapped = moved = false; lastInput = in;
 
     if (!dead) {
         if (ls.swapEnabled && swapTimer > 0) { swapTimer -= ft; if (swapTimer <= 0) sound(Sfx::BlinkReady); }
         if (!dir->input(*this, ft, in)) {
-            angle += rad(ls.playerSpeedMult * (in.focus ? kPlayerFocus : kPlayerSpeed) * ft * in.move);
+            stride = rad(ls.playerSpeedMult * (in.focus ? kPlayerFocus : kPlayerSpeed) * ft); angle += rad(ls.playerSpeedMult * (in.focus ? kPlayerFocus : kPlayerSpeed) * ft * in.move);
             float k = ft / 10.f * (in.move ? 2.f : 1.f), goal = in.move;
             tiltDir += clampf(goal - tiltDir, -k, k);
             if (ls.swapEnabled && in.swap && swapReady()) { swapPlayer(true); swapTimer = swapCooldown(); justSwapped = true; }
@@ -210,7 +257,7 @@ void Sim::step(Input in) {
                 int n = rng.irange(ls.sidesMin, ls.sidesMax);
                 ls.speedMult += ls.speedInc; ls.delayMult += ls.delayInc;
                 if (ls.rndSides) setSides(n);
-                mustChangeSides = false; dir->increment(*this);
+                mustChangeSides = false; sound(Sfx::Rise); dir->increment(*this);
             }
             if (!timePaused()) dir->step(*this, ft);
             for (auto& t : customTimelines) if (t.step(totalMs())) { t.clear(); t.reset(); }
@@ -230,9 +277,9 @@ void Sim::step(Input in) {
                 }
                 pulseDelay -= ft * sync;
             }
+            dir->after(*this, ft);
         }
-        moveWalls(in.move);
-        if (!dead) resolve(in.move);
+        if (!dir->native()) packWalls(in.move); else { moveWalls(in.move); if (!dead) resolve(in.move); }
         std::erase_if(walls, [](const Wall& w) { return w.dead; });
     } else if (!dir->native()) ls.rotationSpeed *= std::pow(0.99f, 1.f);
 

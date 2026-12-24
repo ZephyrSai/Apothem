@@ -36,6 +36,13 @@ const inQuad = (x0, y0, x1, y1, x2, y2, x3, y3, qx, qy) => {
     if ((y3 > qy) !== (y2 > qy) && qx < (x2 - x3) * (qy - y3) / (y2 - y3) + x3) c = !c;
     return c;
 };
+// For Open Hexagon walls: whether a point is inside four corners, and where the line through two points crosses the player's circle on the side nearer to a third.
+const len2 = (x, y) => x * x + y * y, box = new Float32Array(8); let MX = 0, MY = 0;
+const inside = (p, x, y) => { let up = true, down = true; for (let i = 0; i < 8; i += 2) { const j = i + 2 & 7, c = (p[j] - p[i]) * (y - p[i + 1]) - (p[j + 1] - p[i + 1]) * (x - p[i]); if (c > 0) down = false; else if (c < 0) up = false; } return up || down; };
+const meets = (px, py, qx, qy, rr, nx, ny) => {
+    const dx = qx - px, dy = qy - py, a = dx * dx + dy * dy, b = 2 * (dx * px + dy * py), c = px * px + py * py - rr, d = b * b - 4 * a * c; if (!(d >= 0)) return false; if (d < 1e-4) { const t = -b / (2 * a); MX = px + t * dx; MY = py + t * dy; return true; }
+    const s = Math.sqrt(d), t = (-b + s) / (2 * a), u = (-b - s) / (2 * a), x = px + t * dx, y = py + t * dy, z = px + u * dx, w = py + u * dy, far = len2(x - nx, y - ny) > len2(z - nx, w - ny); MX = far ? z : x; MY = far ? w : y; return true;
+};
 export function placeTimed(w, now, R, apo) {                   // corners of a timed wall at a moment
     const dist = tau => { if (tau <= 0) return w.vel * tau; const far = tau * w.vel; return far * (1 + w.rush * tau) + (w.breathe ? w.breathe * Math.sin(tau * 7) * smooth((far - 90) / 320) : 0); };
     const tin = w.arrive - now, ri = Math.max(0, R + dist(tin)) * apo, ro = Math.max(0, R + dist(tin + w.hold)) * apo, si = w.swirl * Math.max(0, tin), a = w.ang, r = w.rad;
@@ -44,13 +51,13 @@ export function placeTimed(w, now, R, apo) {                   // corners of a t
 }
 
 export class Sim {
-    constructor(dir, seed, difficulty, practice) {
-        this.dir = dir; this.seed = BigInt(seed); this.rng = new Rng(seed); this.fxRng = new Rng(this.seed ^ 0xA5A5A5A5n); this.difficulty = f32(difficulty); this.practice = practice; this.ls = levelState();
+    constructor(dir, seed, difficulty, practice, first = true) {
+        this.dir = dir; this.seed = BigInt(seed); this.rng = new Rng(seed); this.fxRng = new Rng(this.seed ^ 0xA5A5A5A5n); this.difficulty = f32(difficulty); this.practice = practice; this.first = first; this.ls = levelState();       // first: started from the menu, not a retry
         this.walls = []; this.freeWalls = []; this.timeline = new Timeline(); this.eventTimeline = new Timeline(); this.messageTimeline = new Timeline(); this.customTimelines = []; this.events = []; this.message = '';
         this.angle = this.lastAngle = this.tiltDir = this.swapTimer = this.hitFlash = 0; this.justSwapped = false; this.total = this.played = 0; this.pause = 6; this.incClock = 0; this.ticks = 0;
         this.pulse = 75; this.pulseDir = 1; this.pulseDelay = this.beatPulse = this.beatPulseDelay = 0; this.pulse3D = this.pulse3DDir = 1; this.flash = 0; this.flashCol = [1, 1, 1, 1]; this.radius = 75; this.fastSpin = this.rotation = this.lastRotation = 0;
-        this.pulse3DSpeed = 0.01; this.pulse3DMin = 0; this.pulse3DMax = 3.2; this.started = this.dead = this.mustChangeSides = this.scoreOverridden = false; this.showTrail = true; this.customScore = 0; this.deathTime = 0; this.stage = 0; this.grazes = 0; this.move = 0; this.focus = false;
-        this.swapTimer = this.swapCooldown(); dir.init(this); const l = this.ls; l.sides = Math.max(3, l.sides); this.pulseDelay += l.pulseInitialDelay; this.beatPulseDelay += l.beatPulseInitialDelay; this.swapTimer = this.swapCooldown(); this.refreshBeatPulse();
+        this.pulse3DSpeed = 0.01; this.pulse3DMin = 0; this.pulse3DMax = 3.2; this.started = this.dead = this.mustChangeSides = this.scoreOverridden = false; this.showTrail = true; this.customScore = 0; this.deathTime = 0; this.stage = 0; this.grazes = 0; this.move = 0; this.focus = this.jump = this.moved = false; this.stride = 0;       // how far one step carries the player, and whether a script moved the player this step
+        this.swapTimer = this.swapCooldown(); dir.init(this); const l = this.ls; l.sides = Math.max(3, l.sides); this.pulseDelay += l.pulseInitialDelay; this.beatPulseDelay += l.beatPulseInitialDelay; if (dir.native) this.swapTimer = this.swapCooldown(); this.refreshBeatPulse();
     }
     begin() { this.resetTime(); this.customScore = 0; this.started = true; this.dir.load(this); }
     swapCooldown() { return Math.max(36 * this.ls.swapCooldownMult, 8); }
@@ -70,12 +77,13 @@ export class Sim {
         w.speed = sp; w.curve = cu; w.hueMod = hueMod; this.walls.push(w);
     }
     setSides(n) { this.sound(Sfx.Beep); this.ls.sides = Math.max(3, n); }
-    incrementDifficulty() { const l = this.ls, sg = l.rotationSpeed > 0 ? 1 : -1; l.rotationSpeed = f32(l.rotationSpeed + l.rotationSpeedInc * sg); if (Math.abs(l.rotationSpeed) > l.rotationSpeedMax) l.rotationSpeed = l.rotationSpeedMax * sg; l.rotationSpeed = -l.rotationSpeed; this.fastSpin = l.fastSpin; this.sound(Sfx.Stage); }
+    incrementDifficulty() { const own = this.dir.native; if (!own) this.sound(Sfx.Stage); const l = this.ls, sg = l.rotationSpeed > 0 ? 1 : -1; l.rotationSpeed = f32(l.rotationSpeed + l.rotationSpeedInc * sg); if (Math.abs(l.rotationSpeed) > l.rotationSpeedMax) l.rotationSpeed = l.rotationSpeedMax * sg; l.rotationSpeed = -l.rotationSpeed; this.fastSpin = l.fastSpin; if (own) this.sound(Sfx.Stage); }
     addMessage(m, d, snd) { m = m.replace(/[a-z]/g, c => c.toUpperCase()); this.messageTimeline.run(() => { if (snd) this.sound(Sfx.Beep); this.message = m; }); this.messageTimeline.waitS(d / 60); this.messageTimeline.run(() => { this.message = ''; }); }
-    swapPlayer(snd) { this.angle = f32(this.angle + PI); this.lastAngle = this.angle; this.dir.swapped(this); this.event('swap', Sfx.Blink); if (snd) this.sound(Sfx.Blink); }
+    swapPlayer(snd) { this.angle = f32(this.angle + PI); if (this.dir.native) this.lastAngle = this.angle; this.dir.swapped(this); this.event('swap', Sfx.Blink); if (snd) this.sound(Sfx.Blink); }
     kill(force) {
-        if (this.dead) return; this.hitFlash = 1; this.dir.preDeath(this); if (!force && (this.practice || this.ls.tutorial)) { this.sound(Sfx.Graze); return; }
-        this.sound(Sfx.Death); this.dir.death(this); this.dead = true; this.deathTime = this.seconds(); this.flash = 255; this.flashCol = [1, 1, 1, 1]; this.event('death', Sfx.Death, '', this.deathTime);
+        if (this.dead) return; const own = this.dir.native; if (!own && this.hitFlash < 0.9) this.sound(Sfx.Death);       // a wall that keeps touching does not start the sound over and over
+        this.hitFlash = 1; this.dir.preDeath(this); if (!force && (this.practice || this.ls.tutorial)) { if (own) this.sound(Sfx.Graze); return; }
+        if (own) this.sound(Sfx.Death); this.dir.death(this); this.dead = true; this.deathTime = this.seconds(); this.flash = 255; this.flashCol = [1, 1, 1, 1]; this.event('death', Sfx.Death, '', this.deathTime);
     }
     makeFree(deadly, collide) {
         let h = this.freeWalls.findIndex(w => !w.alive); if (h < 0) { if (this.freeWalls.length > 6000) return 0; h = this.freeWalls.length; this.freeWalls.push(null); }
@@ -101,6 +109,37 @@ export class Sim {
             w.dead = centre === 4 || out === 4;
         }
     }
+    // What happens when the player touches a wall in an Open Hexagon level. Follows the rules of CPlayer::push,
+    // CWall::update and CCustomWallManager::handleCollision in SSVOpenHexagon 2.1.7 (Academic Free License 3.0):
+    // standing still in a wall is fatal unless the wall itself pushes the player out; moving slides along its nearest side.
+    packWalls(move) {
+        const R = this.radius, half = R * 0.5, limit = this.ls.wallSpawnDistance * 1.1, C = Math.cos, Z = Math.sin; let px, py, sx, sy, lx, ly, safe;
+        const place = () => { px = sx = C(this.angle) * R; py = sy = Z(this.angle) * R; const l = this.lastAngle, m = l + this.stride; lx = C(l) * R; ly = Z(l) * R; safe = len2(lx - C(m) * R, ly - Z(m) * R) + 32; };
+        const turnTo = (x, y, k) => { const dx = x - sx, dy = y - sy, n = Math.hypot(dx, dy); if (n > 0) { x += dx / n * k; y += dy / n * k; } this.angle = f32(this.lastAngle + wrapPi(Math.atan2(y, x) - this.lastAngle)); place(); };
+        // True when there is no way out.
+        const push = (p, vx, vy, rr, skip, every) => {
+            if (!move && !this.moved) { turnTo(px + vx, py + vy, 1); return inside(p, px, py); }
+            let x = lx + vx, y = ly + vy, ok = false, best = safe; if (inside(p, x, y)) return true;
+            for (let i = 0, j = 3; i < 4; i += every, j = i - 1) if (j !== skip && meets(p[i * 2], p[i * 2 + 1], p[j * 2], p[j * 2 + 1], rr, x, y)) { const d = len2(MX - x, MY - y); if (d < best) { x = MX; y = MY; ok = true; best = d; } }
+            if (!ok) return true; turnTo(x, y, 0.5); return false;
+        };
+        place(); let any = false; const p = box, corners = w => { const g = w.ang, r = w.rad; for (let i = 0; i < 4; ++i) { p[i * 2] = C(g[i]) * r[i]; p[i * 2 + 1] = Z(g[i]) * r[i]; } };
+        for (const w of this.walls) {
+            stepSpeed(w.speed, FT); stepSpeed(w.curve, FT); const r = w.rad, g = w.ang, d = w.speed.v * 5 * FT, turn = w.curve.v / 60 * FT; let centre = 0, out = 0, far = 0;
+            for (let i = 0; i < 4; ++i) { const x = Math.abs(C(g[i]) * r[i]), y = Math.abs(Z(g[i]) * r[i]); if (x < half && y < half) ++centre; else { if (x > limit || y > limit) ++out; r[i] = Math.max(0, r[i] - d); } g[i] += turn; far = Math.max(far, r[i]); }
+            w.dead = centre === 4 || out === 4; if (this.dead || far < R * 0.9 || Math.min(r[0], r[1], r[2], r[3]) * 0.2 > R) continue;
+            corners(w); if (!inside(p, px, py)) continue; any = true;
+            let vx = 0, vy = 0; if (turn !== 0 && (turn > 0 ? 1 : -1) !== move) { const c = C(turn), s = Z(turn); vx = px * c - py * s - px; vy = px * s + py * c - py; }
+            if (this.justSwapped || push(p, vx, vy, R * R + 8, -1, 2)) this.kill(false);
+        }
+        if (any && !this.dead) for (const w of this.walls) { corners(w); if (inside(p, px, py)) { this.kill(false); if (this.dead) break; } }
+        if (this.dead) return;
+        const shoved = w => {        // a side that sweeps across the player carries the player along
+            const q = w.p, o = w.old; let vx = 0, vy = 0; for (let i = 0, j = 3; i < 4; j = i++) { const a = i * 2, b = j * 2; if (j === w.killSide || !inQuad(q[a], q[a + 1], o[a], o[a + 1], o[b], o[b + 1], q[b], q[b + 1], lx, ly)) continue; if (meets(o[a], o[a + 1], o[b], o[b + 1], R * R, lx, ly)) { const x = MX, y = MY; if (meets(q[a], q[a + 1], q[b], q[b + 1], R * R, lx, ly)) { vx = MX - x; vy = MY - y; const n = Math.hypot(vx, vy) * Math.hypot(lx, ly); if (n > 0 && Math.abs((vx * lx + vy * ly) / n) > 0.15) vx = vy = 0; } } break; }
+            return push(q, vx, vy, R * R, w.killSide, 1);
+        }, touching = w => w.alive && w.collide && inside(w.p, px, py);
+        for (let round = 0; round < 3; ++round) { let hit = false; for (const w of this.freeWalls) if (touching(w)) { if (round === 2 || round === 0 && (this.justSwapped || w.deadly) || shoved(w)) { this.kill(false); return; } hit = true; } if (!hit) return; }
+    }
     // Touching the side of a wall slides the player along it; being caught by its face is fatal.
     fix(hits, carry, give) {
         if (this.justSwapped) return false; const home = this.lastAngle + carry; let best = 0, ok = false;
@@ -118,11 +157,11 @@ export class Sim {
     }
     step(move, focus, swap) {
         if (!this.started) return; const l = this.ls, ft = FT, dir = this.dir; ++this.ticks; this.lastRotation = this.rotation;
-        if (this.flash > 0) this.flash = Math.max(0, this.flash - 3 * ft); this.hitFlash = Math.max(0, this.hitFlash - ft / 40); this.lastAngle = this.angle; this.justSwapped = false; this.move = move; this.focus = focus;
+        if (this.flash > 0) this.flash = Math.max(0, this.flash - 3 * ft); this.hitFlash = Math.max(0, this.hitFlash - ft / (dir.native ? 40 : 100)); this.lastAngle = this.angle; this.justSwapped = this.moved = false; this.move = move; this.focus = focus; this.jump = swap;
         if (!this.dead) {
             if (l.swapEnabled && this.swapTimer > 0) { this.swapTimer = f32(this.swapTimer - ft); if (this.swapTimer <= 0) this.sound(Sfx.BlinkReady); }
             if (!dir.input(this, ft, move, focus, swap)) {
-                this.angle = f32(this.angle + rad(l.playerSpeedMult * (focus ? FOCUS : SPEED) * ft * move)); const k = ft / 10 * (move ? 2 : 1); this.tiltDir += clamp(move - this.tiltDir, -k, k);
+                this.stride = f32(rad(l.playerSpeedMult * (focus ? FOCUS : SPEED) * ft)); this.angle = f32(this.angle + rad(l.playerSpeedMult * (focus ? FOCUS : SPEED) * ft * move)); const k = ft / 10 * (move ? 2 : 1); this.tiltDir += clamp(move - this.tiltDir, -k, k);
                 if (l.swapEnabled && swap && this.swapReady()) { this.swapPlayer(true); this.swapTimer = this.swapCooldown(); this.justSwapped = true; }
             }
             this.total += ft; if (this.pause > 0) this.pause -= ft; else { this.played += ft; this.incClock += ft; }
@@ -131,7 +170,7 @@ export class Sim {
                 if (this.eventTimeline.step(this.playedMs())) { this.eventTimeline.clear(); this.eventTimeline.reset(); }
                 if (this.messageTimeline.step(this.totalMs())) { this.messageTimeline.clear(); this.messageTimeline.reset(); }
                 if (l.incEnabled && this.incClock / 60 >= l.incTime) { ++l.currentIncrements; this.incrementDifficulty(); this.incClock = 0; this.mustChangeSides = true; }
-                if (this.mustChangeSides && !this.walls.length) { const n = this.rng.irange(l.sidesMin, l.sidesMax); l.speedMult = f32(l.speedMult + l.speedInc); l.delayMult = f32(l.delayMult + l.delayInc); if (l.rndSides) this.setSides(n); this.mustChangeSides = false; dir.increment(this); }
+                if (this.mustChangeSides && !this.walls.length) { const n = this.rng.irange(l.sidesMin, l.sidesMax); l.speedMult = f32(l.speedMult + l.speedInc); l.delayMult = f32(l.delayMult + l.delayInc); if (l.rndSides) this.setSides(n); this.mustChangeSides = false; this.sound(Sfx.Rise); dir.increment(this); }
                 if (!this.timePaused()) dir.step(this, ft);
                 for (const t of this.customTimelines) if (t.step(this.totalMs())) { t.clear(); t.reset(); }
                 const sync = this.dmSync();
@@ -141,15 +180,16 @@ export class Sim {
                     if (this.pulseDelay <= 0) { this.pulse = f32(this.pulse + (this.pulseDir > 0 ? l.pulseSpeed : -l.pulseSpeedR) * ft * sync); const lim = this.pulseDir > 0 ? l.pulseMax : l.pulseMin; if (this.pulseDir > 0 && this.pulse >= lim || this.pulseDir < 0 && this.pulse <= lim) { this.pulse = lim; this.pulseDir = -this.pulseDir; if (this.pulseDir < 0) this.pulseDelay = l.pulseDelayMax; } }
                     this.pulseDelay = f32(this.pulseDelay - ft * sync);
                 }
+                dir.after(this, ft);
             }
-            this.moveWalls(); if (!this.dead) this.resolve();
+            if (!dir.native) this.packWalls(move); else { this.moveWalls(); if (!this.dead) this.resolve(); }
             const W = this.walls; let n = 0; for (let i = 0; i < W.length; ++i) if (!W[i].dead) W[n++] = W[i]; W.length = n;
         } else if (!dir.native) l.rotationSpeed *= 0.99;
         this.pulse3D += this.pulse3DSpeed * this.pulse3DDir * ft; if (this.pulse3D > this.pulse3DMax) this.pulse3DDir = -1; else if (this.pulse3D < this.pulse3DMin) this.pulse3DDir = 1;
         if (!dir.native || this.dead) { let turn = l.rotationSpeed * 10; if (this.fastSpin > 0) { turn += Math.abs(smoother(this.fastSpin / Math.max(1, l.fastSpin)) / 3.5 * 17) * (turn < 0 ? -1 : 1); this.fastSpin -= ft; } this.rotation += turn * ft; if (dir.native) l.rotationSpeed *= 0.985; }
     }
 }
-export const noDirector = { native: false, error: '', init() {}, load() {}, step() {}, input() { return false; }, increment() {}, preDeath() {}, death() {}, swapped() {}, bpm() { return 120; } };
+export const noDirector = { native: false, error: '', init() {}, load() {}, step() {}, input() { return false; }, increment() {}, preDeath() {}, death() {}, swapped() {}, after() {}, bpm() { return 120; } };
 
 // Works out how to survive: drives the menu demo and proves in tests that levels can be beaten.
 const kSteps = 44, kBins = 120, dt = f32(1 / 30), bin = f32(f32(TAU) / kBins), C12 = f32(0.012), C02 = f32(0.02), occ = new Uint8Array((kSteps + 1) * kBins), val = new Float32Array((kSteps + 1) * kBins), stp = new Int8Array(kBins), near = new Float32Array(kSteps + 1), far = new Float32Array(kSteps + 1), copy = newWall();

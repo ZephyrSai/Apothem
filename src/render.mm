@@ -61,7 +61,7 @@ public:
         u.deep = f4(k.deep); u.mid = f4(k.mid); u.wall = f4(k.wall); u.accent = f4(k.accent); u.rot = {std::cos(k.rot), std::sin(k.rot)}; u.tilt = {k.pitch, k.az}; u.shake = {k.shake.x, k.shake.y}; u.res = {(float)w_, (float)h_};
         u.zoom = 1 / std::max(0.05f, k.zoom); u.aspect = (float)w_ / std::max(1, h_); if (u.aspect < 4.f / 3) u.zoom *= (4.f / 3) / u.aspect;
         u.shake *= u.zoom;
-        u.camera = 980; u.bowl = k.bowl; u.twist = k.twist; u.ripple = k.ripple; u.phase = k.phase; u.leadAt = k.leadAt; u.leadAmt = k.leadAmt * k.light; u.burst = k.burst; u.skew = 1; u.time = k.time; u.beat = k.beat; u.kick = k.kick * k.light; u.trip = k.trip; u.sidesA = k.sidesA; u.sidesB = k.sidesB; u.morph = k.morph; u.wave = k.wave; u.waveAmt = k.waveAmt;
+        u.camera = 980; u.bowl = k.bowl; u.twist = k.twist; u.ripple = k.ripple; u.phase = k.phase; u.leadAt = k.leadAt; u.leadAmt = k.leadAmt * k.light; u.burst = k.burst; u.skew = pk ? k.squash : 1; u.time = k.time; u.beat = k.beat; u.kick = k.kick * k.light; u.trip = k.trip; u.sidesA = k.sidesA; u.sidesB = k.sidesB; u.morph = k.morph; u.wave = k.wave; u.waveAmt = k.waveAmt;
         u.backdrop = (float)s.backdrop; u.orbit = sim.radius; u.gone = k.gone; u.beatGap = std::max(40.f, k.beatGap); u.warp = s.warp ? k.trip : 0; u.groundZ = s.depth && !pk ? -kHeight : 0;
         const float ang = mix(sim.lastAngle, sim.angle, sim.justSwapped ? 1.f : k.frac); u.player = ang;
         u.dark = pk ? 0 : k.dark;
@@ -78,8 +78,10 @@ public:
         // light falling in front of each wall
         if (s.glow) { int f = (int)world_.size(); for (Wall& w : walls_) { if (w.rad[0] < R * 0.55f || w.rad[0] > 1150) continue; float near = sat(1.25f - (w.rad[0] - R) / 620.f); Col g = k.wall.alpha(0.50f * near);
                 V2 a = polar(w.ang[0], w.rad[0]), b = polar(w.ang[1], w.rad[1]), c = polar(w.ang[1], w.rad[1] - 74), d = polar(w.ang[0], w.rad[0] - 74); strip(a, b, c, d, -H, g); } add(Batch::Glow, f, false); }
+        const float was = sim.dead ? 0 : back * kTickRate; if (s.glow && !sim.freeWalls.empty()) { int f = (int)world_.size(); for (const FreeWall& w : sim.freeWalls) if (w.alive) pillarGlow(w, k, H, was); add(Batch::Glow, f, false); }
         int f = (int)world_.size();
         for (Wall& w : walls_) wall(w, k, H, R);
+        for (const FreeWall& w : sim.freeWalls) if (w.alive) pillar(w, k, H, was);
         add(Batch::Solid, f, true);
         f = (int)world_.size(); iris(k, R * k.punch, H); orbitRing(k, R, ang); add(Batch::Solid, f, false);
         if (s.glow) { f = (int)world_.size(); float o = R * 0.9f * (0.5f + 0.5f * k.iris); blob({0, 0}, o * 1.5f, mixc(accent, {1, 1, 1, 1}, 0.35f).alpha(0.30f + 0.08f * k.kick + 0.25f * k.iris), 1); add(Batch::Glow, f, false); }
@@ -96,8 +98,20 @@ public:
         for (int i = 1; i <= n; ++i) { float t = (float)i / n, r = mix(ri, ro, t); V2 c = polar(mix(w.ang[1], w.ang[2], t), r), d = polar(mix(w.ang[0], w.ang[3], t), r); Col c1 = mixc(in, out, t); c1.a = fade; q4(a, b, c, d, 0, c0, c1); if (H > 0) { if (!(w.join & 1)) face(d, a, H, flank, bot); if (!(w.join & 2)) face(b, c, H, flank, bot); if (i == n) face(c, d, H, top.scaled(0.4f), bot); } a = d; b = c; c0 = c1; }
     }
 
-    // Long walls are cut into pieces, so they bend with the field.
-    void slab(V2 a, V2 b, V2 c, V2 d, Col col) { int n = std::clamp((int)std::ceil(std::hypot(d.x - a.x, d.y - a.y) / 150), 1, 12); V2 l = a, r = b; for (int i = 1; i <= n; ++i) { float t = (float)i / n; V2 x = i == n ? d : a + (d - a) * t, y = i == n ? c : b + (c - b) * t; q4(l, r, y, x, 0, col, col); l = x; r = y; } }
+    // A pillar of light, brightest where it frames the tunnel. Its light also falls into the opening, joined to that of its neighbours.
+    static V2 between(const FreeWall& w, int i, float was) { return w.p[i] + (w.old[i] - w.p[i]) * was; }
+    void pillarGlow(const FreeWall& w, const Look& k, float H, float was) {
+        V2 a = between(w, 0, was), b = between(w, 1, was), n = (b - a) * (1 / 18.f), up{-n.y, n.x}, o = w.p[3] - w.p[0]; if (o.x * up.x + o.y * up.y < 0) up = up * -1.f; const float near = sat(1.2f - std::hypot(a.x, a.y) / 640) * w.c[0].a; if (near <= 0) return;
+        a = a - n * 14; b = b + n * 14; strip(a, b, b - up * 46, a - up * 46, -H, k.wall.alpha((w.c[0].r > 0 ? 0.42f : 0.30f) * near));
+    }
+    void pillar(const FreeWall& w, const Look& k, float H, float was) {
+        static const float cut[] = {0, 5.5f, 60, 130, 210, 300, 420, 560, 740, 1000}; const V2 a = between(w, 0, was), b = between(w, 1, was), n = (b - a) * (1 / 18.f); V2 up{-n.y, n.x}, o = w.p[3] - w.p[0]; if (o.x * up.x + o.y * up.y < 0) up = up * -1.f;
+        const Col body = w.c[0].r > 0 ? mixc(k.wall, k.hot, 0.35f) : k.wall; const bool left = a.x * n.x + a.y * n.y > -9; Col hot = k.hot; if (hdr_) hot = {hot.r * 1.9f, hot.g * 1.9f, hot.b * 1.9f, 1};
+        auto tone = [&](V2 p, float x) { const float r = std::hypot(p.x, p.y); Col c = body.scaled(mix(0.95f, 0.16f, smooth((r - 90) / 300)) * x); c.a = w.c[0].a * (1 - sat((r - 780) / 340)); return c; };
+        for (int i = 0; i + 1 < 10; ++i) { const V2 p = a + up * cut[i], q = b + up * cut[i], r = b + up * cut[i + 1], s = a + up * cut[i + 1]; if (std::hypot(p.x, p.y) > 1120 && i) break; const Col c0 = tone(p, 1), c1 = tone(s, 1);
+            if (!i) { Col h = hot; h.a = c0.a; q4(p, q, r, s, 0.6f, h, h); if (H > 0) face(p, q, H, tone(p, 0.58f), tone(p, 0.22f)); } else q4(p, q, r, s, 0, c0, c1);
+            if (H > 0) { const V2 u = left ? p : q, v = left ? s : r; const Col t0 = tone(u, 0.42f), t1 = tone(v, 0.42f), d0 = tone(u, 0.14f), d1 = tone(v, 0.14f); vert(u, 0, t0, 0, 0); vert(v, 0, t1, 0, 0); vert(v, -H, d1, 0, 0); vert(u, 0, t0, 0, 0); vert(v, -H, d1, 0, 0); vert(u, -H, d0, 0, 0); } }
+    }
 
     // The core is a camera iris: blades that open a stop at a time.
     void iris(const Look& k, float R, float) {
@@ -131,35 +145,35 @@ public:
         add(Batch::Solid, f, false);
     }
 
-    // Pack levels: the level's own flat colours and stacked height.
+    // Pack levels, drawn in the order and with the sizes Open Hexagon uses: floor, copies below, trail, walls, cap, centre, player.
     void packWorld(const Sim& sim, const Look& k, const Settings& s, float ang, float bt) {
-        const Style& y = *k.style; int n = sim.ls.sides; float div = kTau / n; int f = (int)world_.size(); const float R = sim.radius; bool mono = s.contrast;
+        const Style& y = *k.style; int n = sim.ls.sides; float div = kTau / n; int f = (int)world_.size(); const float R = sim.radius, pr = R * 0.75f; const bool mono = s.contrast; const Col white{1, 1, 1, 1};
         auto floor = [&](int i) { Col c = s.backdrop == 0 || mono ? Col{0.02f, 0.02f, 0.02f, 1} : y.bg(i); return i % 2 == 0 && i == n - 1 && sim.ls.darkenUneven ? c.scaled(1 / 1.4f) : c; }; Col mean{0, 0, 0, 1}; for (int i = 0; i < n; ++i) { Col c = floor(i); mean.r += c.r / n; mean.g += c.g / n; mean.b += c.b / n; }
-        for (int i = 0; i < n; ++i) { Col c = mixc(floor(i), mean, k.even); if (s.backdrop == 1) c = c.scaled(0.8f); c.a = 1; c = c.scaled(1 + 0.04f * k.kick * k.trip); float a = rad(y.bgRot) + div * i; // in rings, so it can bend
-            static const float rings[] = {95, 200, 340, 560, 900, 1500, 3000, 12000}; const float beat = 1 + (i & 1 ? 0.03f : 0.10f) * k.kick * k.light * std::min(1.2f, k.trip) * (mono ? 0 : 1), dim = s.backdrop == 2 && !mono ? 0.62f : 1; Col c1 = c.scaled(beat), was = c1; c1.a = was.a = 1; V2 p0{}, p1{};
-            for (int j = 0; j < 8; ++j) { V2 q0 = polar(a + div / 2, rings[j]), q1 = polar(a - div / 2, rings[j]); float q = sat(rings[j] / 1600); Col e = mixc(c1, c, q).scaled(mix(1, dim, q)); e.a = 1; if (j) { tri(p0, q0, q1, 0, was, e, e); tri(p0, q1, p1, 0, was, e, was); } else tri({0, 0}, q0, q1, 0, was, e, e); p0 = q0; p1 = q1; was = e; } }
+        for (int i = 0; i < n; ++i) { Col c = mixc(floor(i), mean, k.even); c.a = 1; const float a = rad(y.bgRot) + div * i, h = div * 0.50005f; tri({0, 0}, polar(a + h, 4500), polar(a - h, 4500), 0, c, c, c); }
         add(Batch::Solid, f, false);
-        int w0 = (int)world_.size(); Col wc = mono ? Col{1, 1, 1, 1} : y.calc(y.wall);
-        for (const Wall& w : sim.walls) { Col c = w.hueMod != 0 && !mono ? shift(wc, w.hueMod) : wc; float back = w.speed.v * 5 * bt, ca = w.curve.v / 60 * bt; V2 p[4]; for (int i = 0; i < 4; ++i) p[i] = polar(w.ang[i] - ca, w.rad[i] < R * 0.5f ? w.rad[i] : w.rad[i] + back); slab(p[0], p[1], p[2], p[3], c); }
-        for (const FreeWall& w : sim.freeWalls) if (w.alive) { vert(w.p[0], 0, w.c[0], 0, 0); vert(w.p[1], 0, w.c[1], 0, 0); vert(w.p[2], 0, w.c[2], 0, 0); vert(w.p[0], 0, w.c[0], 0, 0); vert(w.p[2], 0, w.c[2], 0, 0); vert(w.p[3], 0, w.c[3], 0, 0); }
-        int w1 = (int)world_.size(); Col mc = mono ? Col{1, 1, 1, 1} : y.mainCol(); float pr = R * 0.75f;
-        for (int i = 0; i < n; ++i) { float a = div * i; q4(polar(a - div / 2, pr), polar(a + div / 2, pr), polar(a + div / 2, pr + 5), polar(a - div / 2, pr + 5), 0, mc, mc); }
-        int p1 = (int)world_.size(); Col pc = mono ? Col{1, 0.85f, 0.2f, 1} : y.calc(y.player); V2 at = polar(ang, R); float t = ang + sim.tiltDir * rad(17);
-        auto kite = [&](float g, Col c) { V2 tip = at + polar(t, 9.5f + g), l = at + polar(t - rad(104), 7.4f + g), r = at + polar(t + rad(104), 7.4f + g), b = at + polar(t + kPi, 3.4f + g); tri(tip, l, r, 0, c, c, c); tri(l, b, r, 0, c, c, c); };
-        if (!sim.dead) kite(0, pc); int t1 = (int)world_.size();
-        // cap over the core
-        Col cap = mono ? Col{0, 0, 0, 1} : y.capCol(); for (int i = 0; i < n; ++i) { float a = div * i; tri(polar(a - div / 2, pr), polar(a + div / 2, pr), {0, 0}, 0, cap, cap, cap); } int c1 = (int)world_.size();
-        float effect = s.depth ? y.skew * sim.pulse3D * std::max(0.35f, k.trip) / 0.7f : 0;
+        const int w0 = (int)world_.size(); const Col wc = mono ? white : y.calc(y.wall);
+        for (const Wall& w : sim.walls) { Col c = w.hueMod != 0 && !mono ? shift(wc, w.hueMod) : wc; float back = w.speed.v * 5 * bt, ca = w.curve.v / 60 * bt; V2 p[4]; for (int i = 0; i < 4; ++i) p[i] = polar(w.ang[i] - ca, w.rad[i] < R * 0.5f ? w.rad[i] : w.rad[i] + back); q4(p[0], p[1], p[2], p[3], 0, c, c); }
+        for (const FreeWall& w : sim.freeWalls) if (w.alive) for (int i : {0, 1, 2, 0, 2, 3}) vert(w.p[i], 0, w.c[i], 0, 0);
+        const int w1 = (int)world_.size(); const Col mc = mono ? white : y.mainCol(), pc = mono ? Col{1, 0.85f, 0.2f, 1} : k.body; const V2 at = polar(ang, sim.dead ? R - 7.3f : R);
+        auto ring = [&](V2 o, int m, float in, float wide, Col c) { for (int i = 0; i < m; ++i) { float a = kTau / m * i, h = kPi / m; q4(o + polar(a - h, in), o + polar(a + h, in), o + polar(a + h, in + wide), o + polar(a - h, in + wide), 0, c, c); } };
+        ring({0, 0}, n, pr, 5, mc); if (k.deadHue >= 0) ring(at, 6, k.deadHue / 8, k.deadHue / 20, mono ? pc : hue((360 - k.deadHue) / 360));
+        const int p1 = (int)world_.size(); { const float t = ang + k.lean * rad(24), side = 7.3f + k.wide; tri(at + polar(t, 7.3f), at + polar(t - rad(100), side), at + polar(t + rad(100), side), 0, pc, pc, pc); } const int t1 = (int)world_.size();
+        Col cap = mono ? Col{0, 0, 0, 1} : y.capCol(); for (int i = 0; i < n; ++i) { float a = div * i; tri(polar(a - div / 2, pr), polar(a + div / 2, pr), {0, 0}, 0, cap, cap, cap); } const int c1 = (int)world_.size();
         if (s.depth && y.depth >= 1) {
-            float cnt = std::min(60.f, std::floor(y.depth)), step = std::min(1100 / cnt, std::max(y.spacing * y.persp * effect * 3.6f * 1.4f / std::max(0.35f, std::sin(k.pitch)), y.spacing * 5 * (1 + 0.08f * k.kick))); bool own = y.over.a <= 0;
-            auto stack = [&](int from, int to, Col c) { if (to > from) batches_.push_back({Batch::Stack, from, to - from, false, {f4({c.r / y.darken, c.g / y.darken, c.b / y.darken, c.a}), cnt, step, y.alphaMult, y.alphaFall}}); };
-            Col o = mono ? Col{0.5f, 0.5f, 0.5f, 1} : y.overCol(); if (y.darken == 0) o = {0, 0, 0, 0}; stack(w0, w1, own && !mono ? wc : o); stack(w1, p1, o); stack(p1, t1, own && !mono ? pc : o);
+            const float cnt = std::min(100.f, std::floor(y.depth)), step = y.spacing * y.persp * k.effect * 3.6f * 1.4f; const bool own = y.over.a <= 0 && !mono;
+            auto stack = [&](int from, int to, Col c) { if (to > from) batches_.push_back({Batch::Stack, from, to - from, false, {y.darken == 0 ? simd_float4{} : f4({c.r / y.darken, c.g / y.darken, c.b / y.darken, c.a}), cnt, step, y.alphaMult, y.alphaFall}}); };
+            const Col o = mono ? Col{0.5f, 0.5f, 0.5f, 1} : y.overCol(); stack(w0, w1, own ? wc : o); stack(w1, p1, o); stack(p1, t1, own ? pc : o);
         }
-        if (s.glow || (k.trail && s.trail)) { f = (int)world_.size(); if (k.trail && s.trail && sim.showTrail) { auto& tr = *k.trail; for (size_t i = 0; i + 1 < tr.size(); ++i) { float l0 = 1 - tr[i].y, l1 = 1 - tr[i + 1].y; if (l0 <= 0 || l1 <= 0 || std::abs(tr[i].x - tr[i + 1].x) > 1) continue; Col c0 = pc.alpha(0.5f * l0), c1a = pc.alpha(0.5f * l1); V2 a = polar(tr[i].x, R - 3 * l0), b = polar(tr[i].x, R + 3 * l0), c = polar(tr[i + 1].x, R + 3 * l1), d = polar(tr[i + 1].x, R - 3 * l1); vert(a, 0, c0, 0, 0); vert(b, 0, c0, 0, 0); vert(c, 0, c1a, 0, 0); vert(a, 0, c0, 0, 0); vert(c, 0, c1a, 0, 0); vert(d, 0, c1a, 0, 0); } }
-            if (k.sparks) for (const Spark& p : *k.sparks) { float l = 1 - p.life / p.span; if (l > 0) blob(p.p, p.size * (0.5f + l), p.c.alpha(p.c.a * l), 0); } add(Batch::Glow, f, false); }
+        f = (int)world_.size(); if (k.trail && s.trail && sim.showTrail) { auto& tr = *k.trail; const float o = R + 2.4f; for (size_t i = 0; i + 1 < tr.size(); ++i) { const float l0 = 1 - tr[i].y, l1 = 1 - tr[i + 1].y; if (l0 <= 0 || l1 <= 0 || std::abs(tr[i].x - tr[i + 1].x) > 1) continue; const float h0 = 3.4f + 3 * l0, h1 = 3.4f + 3 * l1; Col a = pc.alpha(0.5f * l0), b = pc.alpha(0.5f * l1); q4(polar(tr[i].x, o - h0), polar(tr[i].x, o + h0), polar(tr[i + 1].x, o + h1), polar(tr[i + 1].x, o - h1), 0, a, b); } }
+        if (k.sparks) for (const Spark& p : *k.sparks) { const float r = p.size * std::pow(0.98f, 240 * p.life); const Col c = p.c.alpha(p.c.a * (1 - p.life / p.span)); for (int i = 0; i < 10; ++i) tri(p.p, p.p + polar(i * kTau / 10, r), p.p + polar((i + 1) * kTau / 10, r), 0, c, c, c); }
+        add(Batch::Solid, f, false);
         batches_.push_back({Batch::Solid, w0, w1 - w0, false, {}}); batches_.push_back({Batch::Solid, t1, c1 - t1, false, {}}); batches_.push_back({Batch::Solid, w1, p1 - w1, false, {}}); batches_.push_back({Batch::Solid, p1, t1 - p1, false, {}});
     }
-    static Col shift(Col c, float h) { float u = std::cos(h * kPi / 180), w = std::sin(h * kPi / 180); return {sat((.299f + .701f * u + .168f * w) * c.r + (.587f - .587f * u + .330f * w) * c.g + (.114f - .114f * u - .497f * w) * c.b), sat((.299f - .299f * u - .328f * w) * c.r + (.587f + .413f * u + .035f * w) * c.g + (.114f - .114f * u + .292f * w) * c.b), sat((.299f - .3f * u + 1.25f * w) * c.r + (.587f - .588f * u - 1.05f * w) * c.g + (.114f + .886f * u - .203f * w) * c.b), c.a}; }
+    // The original's hue change, whole numbers and overflow included: that is where its curving walls get their colours from.
+    static Col shift(Col c, float h) {
+        const double u = std::cos(h * 3.14f / 180.f), w = std::sin(h * 3.14f / 180.f), r = std::floor(c.r * 255.f + 0.01f), g = std::floor(c.g * 255.f + 0.01f), b = std::floor(c.b * 255.f + 0.01f); auto byte = [](double v) { return ((int)v & 255) / 255.f; };
+        return {byte((.701 * u + .168 * w) * r + (-.587 * u + .330 * w) * g + (-.114 * u - .497 * w) * b), byte((-.299 * u - .328 * w) * r + (.413 * u + .035 * w) * g + (-.114 * u + .292 * w) * b), byte((-.3 * u + 1.25 * w) * r + (-.588 * u - 1.05 * w) * g + (.886 * u - .203 * w) * b), 1};
+    }
 
     // ---------------------------------------------------------------- shapes
     void vert(V2 p, float z, Col c, float u, float v) { world_.push_back({p.x, p.y, z, (__fp16)c.r, (__fp16)c.g, (__fp16)c.b, (__fp16)c.a, u, v}); }
@@ -228,10 +242,11 @@ public:
             [e setDepthStencilState:dOff_]; if (!post) drawUI(e, pUI_); [e endEncoding];
         }
         if (post) {
-            PostU p{}; p.res = {(float)w_, (float)h_}; float t = look_.trip; p.echo = set_.echo ? t : 0; p.split = set_.split ? t : 0; p.fold = set_.kaleido ? t : 0; p.spin = 0.010f * t; p.zoom = 0.985f - 0.006f * look_.kick * t; p.kick = look_.kick; p.time = look_.time;
+            // Open Hexagon levels stay free of trails, split and mirrors.
+            PostU p{}; p.res = {(float)w_, (float)h_}; float t = look_.trip; const bool plain = look_.style; if (plain) fresh_ = true; p.echo = set_.echo && !plain ? t : 0; p.split = set_.split && !plain ? t : 0; p.fold = set_.kaleido && !plain ? t : 0; p.spin = 0.010f * t; p.zoom = 0.985f - 0.006f * look_.kick * t; p.kick = look_.kick; p.time = look_.time;
             auto pass = [&](id<MTLTexture> to, id<MTLRenderPipelineState> ps, id<MTLTexture> a, id<MTLTexture> b, bool ui) { MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor]; rp.colorAttachments[0].texture = to; rp.colorAttachments[0].loadAction = MTLLoadActionDontCare; rp.colorAttachments[0].storeAction = MTLStoreActionStore; id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:rp]; [e setRenderPipelineState:ps]; [e setFragmentBytes:&p length:sizeof p atIndex:0]; [e setFragmentTexture:a atIndex:0]; [e setFragmentTexture:b atIndex:1]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; if (ui) drawUI(e, pUI1_); [e endEncoding]; };
-            if (fresh_) { fresh_ = false; for (auto& x : echo_) { MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor]; rp.colorAttachments[0].texture = x; rp.colorAttachments[0].loadAction = MTLLoadActionClear; rp.colorAttachments[0].storeAction = MTLStoreActionStore; [[cb renderCommandEncoderWithDescriptor:rp] endEncoding]; } }
-            if (set_.echo || set_.kaleido) { pass(echo_[1], pEcho_, scene_, echo_[0], false); std::swap(echo_[0], echo_[1]); }
+            if (fresh_ && !plain) { fresh_ = false; for (auto& x : echo_) { MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor]; rp.colorAttachments[0].texture = x; rp.colorAttachments[0].loadAction = MTLLoadActionClear; rp.colorAttachments[0].storeAction = MTLStoreActionStore; [[cb renderCommandEncoderWithDescriptor:rp] endEncoding]; } }
+            if (!plain && (set_.echo || set_.kaleido)) { pass(echo_[1], pEcho_, scene_, echo_[0], false); std::swap(echo_[0], echo_[1]); }
             pass(target, pPost_, scene_, echo_[0], true);
         }
         dispatch_semaphore_t sm = sem_; auto ms = std::shared_ptr<std::atomic<double>>(ms_); [cb addCompletedHandler:^(id<MTLCommandBuffer> c) { ms->store((c.GPUEndTime - c.GPUStartTime) * 1000); dispatch_semaphore_signal(sm); }];

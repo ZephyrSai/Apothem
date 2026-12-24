@@ -23,7 +23,7 @@ static Args gArgs;
 @interface AppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @end
 
-static GameView* gView; static NSWindow* gWindow;
+static GameView* gView; static NSWindow* gWindow; static bool gLeaving = false;
 
 @implementation GameView {
     CAMetalLayer* _layer; id<MTLDevice> _dev; CAMetalDisplayLink* _link; std::unique_ptr<Renderer> _r; std::unique_ptr<Sound> _snd; AudioOut* _out; std::unique_ptr<Game> _game;
@@ -80,15 +80,18 @@ static GameView* gView; static NSWindow* gWindow;
 } }
 
 - (void)setActive:(bool)on {
-    if (gArgs.keep) on = true; if (_out) { _out->allow(on); if (!on) _out->tick(); } if (on == _active) return; _active = on; if (!on) { _game->focusLost(); _game->update(CACurrentMediaTime()); if (_awake) { [NSProcessInfo.processInfo endActivity:_awake]; _awake = nil; } } _link.paused = !on; _statT = CACurrentMediaTime(); _frames = 0;
+    if (gLeaving) on = false; else if (gArgs.keep) on = true; if (_out) { _out->allow(on); if (!on) _out->tick(); } if (on == _active) return; _active = on; if (!on) { _game->focusLost(); _game->update(CACurrentMediaTime()); if (_awake) { [NSProcessInfo.processInfo endActivity:_awake]; _awake = nil; } } _link.paused = !on; _statT = CACurrentMediaTime(); _frames = 0;
 }
-- (void)close { _link.paused = YES; [_link invalidate]; _link = nil; _game->save(); _game.reset(); _out = nullptr; _snd.reset(); }
+// Leaving: the window goes at once, the sound sinks away behind it, and only then does the app end.
+- (BOOL)leave { if (!_game) return YES; [self setActive:false]; _link.paused = YES; _game->save(); return !_out || !_out->isOpen(); }
+- (BOOL)quiet { return !_out || !_out->isOpen(); }
+- (void)close { if (!_game) return; _link.paused = YES; [_link invalidate]; _link = nil; _game->save(); _game.reset(); _out = nullptr; _snd.reset(); }
 - (void)showFolder:(NSString*)name { NSString* p = [(gArgs.data.empty() ? [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"Apothem"] : @(gArgs.data.c_str())) stringByAppendingPathComponent:name]; [NSFileManager.defaultManager createDirectoryAtPath:p withIntermediateDirectories:YES attributes:nil error:nil]; [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:p]]; }
 - (void)options { if (_game->screen == Screen::Menu) _game->key(Key::Options, true, 0); else if (_game->screen == Screen::Play) _game->key(Key::Back, true, 0); }
 
 // ---------------------------------------------------------------- input
 - (double)when:(NSEvent*)e { return e.timestamp + (_target - _called); }          // from the event's clock to the frame's
-- (int)map:(unsigned short)c { switch (c) { case 123: case 0: case 38: return (int)Key::Left; case 124: case 2: case 37: return (int)Key::Right; case 126: case 13: return (int)Key::Up; case 125: case 1: return (int)Key::Down; case 49: return (int)Key::Act; case 36: case 76: return (int)Key::Enter; case 53: case 12: case 51: return (int)Key::Back; case 48: return (int)Key::Tab; case 15: return (int)Key::Replay; case 43: return (int)Key::Options; default: return -1; } }
+- (int)map:(unsigned short)c { switch (c) { case 123: case 0: case 38: return (int)Key::Left; case 124: case 2: case 37: return (int)Key::Right; case 126: case 13: return (int)Key::Up; case 125: case 1: return (int)Key::Down; case 49: return (int)Key::Act; case 36: case 76: return (int)Key::Enter; case 53: case 12: case 51: return (int)Key::Back; case 48: return (int)Key::Tab; case 15: return (int)Key::Replay; case 16: return (int)Key::Watch; case 43: return (int)Key::Options; default: return -1; } }
 - (void)keyDown:(NSEvent*)e {
     if (e.keyCode == 3 && !e.isARepeat && _game->screen != Screen::Play) { [self.window toggleFullScreen:nil]; return; } int k = [self map:e.keyCode]; if (k < 0) return;
     if (e.isARepeat && (_game->screen == Screen::Play || k > (int)Key::Down)) return; [NSCursor setHiddenUntilMouseMoves:YES]; _game->key((Key)k, true, [self when:e]);
@@ -102,6 +105,8 @@ static GameView* gView; static NSWindow* gWindow;
 - (void)mouseUp:(NSEvent*)e { _game->steer(0, false, [self when:e]); }
 - (void)rightMouseDown:(NSEvent*)e { _game->steer(1, true, [self when:e]); }
 - (void)rightMouseUp:(NSEvent*)e { _game->steer(1, false, [self when:e]); }
+- (void)otherMouseDown:(NSEvent*)e { if (_game->screen == Screen::Play) _game->steer(3, true, [self when:e]); else if (_game->screen == Screen::Dead) { _game->key(Key::Act, true, [self when:e]); _game->key(Key::Act, false, [self when:e]); } }
+- (void)otherMouseUp:(NSEvent*)e { _game->steer(3, false, [self when:e]); }
 - (void)scrollWheel:(NSEvent*)e { if (e.momentumPhase != NSEventPhaseNone) return; float d = (float)(std::abs(e.scrollingDeltaX) > std::abs(e.scrollingDeltaY) ? e.scrollingDeltaX : e.scrollingDeltaY); V2 p = [self at:e]; _game->pointer(p.x, p.y, false, false, -d * (e.hasPreciseScrollingDeltas ? 0.022f : 0.8f)); }
 - (void)pad:(double)now {     // controller: read once a frame
     if (!GCController.current) { if (_pad) { for (int i = 0; i < (int)Key::Count; ++i) if (_pad >> i & 1) _game->key((Key)i, false, _target); _pad = 0; } return; }
@@ -127,6 +132,10 @@ static GameView* gView; static NSWindow* gWindow;
 - (void)windowDidResignKey:(NSNotification*)n { [gView setActive:false]; }
 - (void)windowDidChangeScreen:(NSNotification*)n { [gView resize]; }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)a { return YES; }
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)a {
+    if (gLeaving) return NSTerminateLater; gLeaving = true; if (gWindow.styleMask & NSWindowStyleMaskFullScreen) [NSApp hide:nil]; else [gWindow orderOut:nil]; if ([gView leave]) { [gView close]; return NSTerminateNow; }
+    __block int left = 60; NSTimer* t = [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer* q) { if (--left > 0 && ![gView quiet]) return; [q invalidate]; [gView close]; [NSApp replyToApplicationShouldTerminate:YES]; }]; [NSRunLoop.mainRunLoop addTimer:t forMode:NSRunLoopCommonModes]; [NSRunLoop.mainRunLoop addTimer:t forMode:NSModalPanelRunLoopMode]; return NSTerminateLater;
+}
 - (void)applicationWillTerminate:(NSNotification*)n { [gView close]; }
 - (BOOL)applicationSupportsSecureRestorableState:(NSApplication*)a { return YES; }
 @end

@@ -42,7 +42,8 @@ public:
     std::string key(const PackLevel& l) const { const Pack& p = packs[(size_t)l.pack]; return "oh:" + p.disamb + ":" + p.name + ":" + l.id; }
 };
 
-struct PackDirector : Director { Style style; std::string musicId; const Pack* pack = nullptr; };
+struct PackDirector : Director { Style style; std::string musicId; const Pack* pack = nullptr; virtual std::string status() { return {}; } virtual std::string shown() { return {}; } };       // the level's own lines under the timer, and what it counts instead of time
+inline constexpr int kPackRules = 2;       // raised when these levels start to play differently, so runs recorded before are not replayed wrongly
 std::unique_ptr<Director> makePackLevel(const PackLibrary& lib, int index);
 
 } // namespace apo

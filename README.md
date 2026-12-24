@@ -1,7 +1,7 @@
 # Apothem
 
 A reflex game for the browser and the Mac. You are a point of light inside a closing iris; stay in the gaps.
-It has eleven levels of its own and also plays 22 levels from the Open Hexagon packs, set to
+It has twelve levels of its own and also plays 22 levels from the Open Hexagon packs, set to
 chiptune and club tracks by Eric Skiff and Shane Ivers.
 
 **[Play it in your browser](https://zephyrsai.github.io/Apothem/)** on a phone, tablet or computer, or
@@ -10,6 +10,7 @@ chiptune and club tracks by Eric Skiff and Shane Ivers.
 ![Two Apothem levels, the level menu, and an Open Hexagon level](images/apothem.jpg)
 
 The game has strong motion and flashing light. The first screen asks how much you want, and every effect has its own switch.
+If flashing light can affect you, choose "Still" and stay off the Open Hexagon levels: some of them flash strongly by design.
 
 ## Levels that evolve
 
@@ -19,7 +20,19 @@ the new stage is called out on screen.
 A level starts almost flat, so it is easy to read. With each stage the camera leans over further and the floor and walls bend more, into
 tunnels and domes. The whole field swells softly on the main beats, and the light follows. What you see never changes what you hit: the ring the player moves on stays flat.
 
-Every part of this has its own switch under Settings, Trip, and the "Still" preset turns off the flashes and most of the motion.
+Every part of this has its own switch under Settings, Trip, and the "Still" preset turns off the added flashes and most of the motion.
+
+## Open Hexagon levels
+
+These play as they do in Open Hexagon 2.1: the same movement, wall contact, jumps, camera, pulse, colours and depth, with the time and the
+level's own lines in the corner. A crash restarts at once with Space, and holding Space jumps again as soon as the level allows it.
+None of Apothem's bending, circling or echo effects are used on them.
+
+Their original songs belong to their artists and are not included. If you own Open Hexagon, you can add your copies under Settings, Sound:
+in the browser choose the files, and on the Mac put them in the folder it opens. The songs are in the `Music` folder of each Open Hexagon pack
+and are recognised by name. They stay on your device. Until then these levels use tracks from this game.
+
+**Colonnade**, one of Apothem's own levels, is a tribute to Open Hexagon's Arcadia: a tunnel between pillars of light.
 
 ## Installing the Mac app
 
@@ -35,16 +48,17 @@ It needs macOS 26 or later on Apple silicon.
 |---|---|
 | ← → or A D | Move |
 | Shift | Move slowly |
-| Space or ↑ | Jump to the far side, in levels that allow it |
+| Space | Jump to the far side, in levels that allow it (↑ too, in Apothem levels) |
 | ↓ or S (hold) | Slow time, once close calls have charged the ring (Apothem levels) |
 | Esc, Q or Backspace | Pause, or go back a screen |
 | Space, after a run | Start again |
-| R | Watch your last run, or your best run from the menu |
+| R | Watch your last run, or your best run from the menu. In Open Hexagon levels, start again at any time (so does ↑) |
+| Y | Watch the run that just ended, in Open Hexagon levels |
 | Tab | Switch between Apothem levels and Open Hexagon |
 | , | Settings |
 | F | Full screen (not during a run) |
 
-Mouse buttons also move left and right, and game controllers work.
+Mouse buttons also move left and right (the middle one jumps in Open Hexagon levels), and game controllers work.
 
 ## Your own Open Hexagon packs
 
@@ -58,12 +72,13 @@ The tracks are by two artists who share their work under the
 [Creative Commons Attribution 4.0 licence](https://creativecommons.org/licenses/by/4.0/):
 
 - **Eric Skiff**, from *Resistor Anthems*, available at [EricSkiff.com/music](http://EricSkiff.com/music):
-  A Night Of Dizzy Spells, Underclocked (underunderclocked mix), Chibi Ninja, We're the Resistors, Ascending,
-  Arpanauts, HHavok-main, Digital Native, Behind the waterfall lies the beginning, There's a Power Here.
+  Underclocked (underunderclocked mix), Chibi Ninja, We're the Resistors, Ascending,
+  Arpanauts, Digital Native, Behind the waterfall lies the beginning, There's a Power Here.
 - **Shane Ivers**, [silvermansound.com](https://www.silvermansound.com):
   [80s Motivational Chiptune](https://www.silvermansound.com/free-music/80s-motivational-chiptune),
   [Broke](https://www.silvermansound.com/free-music/broke),
   [ChipStep](https://www.silvermansound.com/free-music/chipstep),
+  [Factory Madness](https://www.silvermansound.com/free-music/factory-madness),
   [Mercury](https://www.silvermansound.com/free-music/mercury),
   [Pulsar](https://www.silvermansound.com/free-music/pulsar),
   [Robotertanz](https://www.silvermansound.com/free-music/robotertanz),
