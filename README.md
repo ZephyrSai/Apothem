@@ -9,7 +9,7 @@ chiptune and club tracks by Eric Skiff and Shane Ivers.
 
 ![Two Apothem levels, the level menu, and an Open Hexagon level](images/apothem.jpg)
 
-The game has strong motion and flashing light. The first screen asks how much you want, and every effect has its own switch.
+The game has strong motion and flashing light. The first screen starts on "Full", with every effect on, and offers two calmer choices. Every effect also has its own switch.
 If flashing light can affect you, choose "Still" and stay off the Open Hexagon levels: some of them flash strongly by design.
 
 ## Levels that evolve

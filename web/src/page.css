@@ -99,7 +99,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:calc(var(-
 #welcome,#dead,#paused{display:flex;flex-direction:column;align-items:center;text-align:center}
 #welcome{background:linear-gradient(180deg,rgb(3 3 5/.1),rgb(3 3 5/.34) 32%,rgb(3 3 5/.82) 46%);padding-top:calc(var(--u)*100 + var(--st));gap:calc(var(--u)*18)}
 #welcome h1{font-size:calc(var(--u)*118);letter-spacing:.18em;display:flex;align-items:baseline;height:calc(var(--u)*118)}#welcome h1 span:last-child{margin-right:-.18em}#ring{width:calc(var(--u)*118);height:.7em;height:1cap;margin-right:.12em}
-#welcome p{font-size:calc(var(--u)*19);opacity:.85}#welcome h2{font:inherit;font-size:calc(var(--u)*17);margin-top:calc(var(--u)*24)}#welcome .small{font-size:calc(var(--u)*14);opacity:.65;padding:0 calc(var(--u)*20)}
+#welcome p{font-size:calc(var(--u)*19);opacity:.85}#welcome h2{font:inherit;font-size:calc(var(--u)*17);margin-top:calc(var(--u)*24)}#welcome .small{font-size:calc(var(--u)*14);opacity:.92;padding:0 calc(var(--u)*20)}
 #cards{display:flex;gap:calc(var(--u)*22)}#cards button{width:calc(var(--u)*250);height:calc(var(--u)*128);padding:calc(var(--u)*14) calc(var(--u)*34);background:rgb(0 0 0/.55);box-shadow:inset 0 -1px rgb(247 245 237/.35)}
 #cards b{display:block;font-size:calc(var(--u)*40);letter-spacing:.05em;margin-bottom:calc(var(--u)*6)}#cards small{display:block;font-size:calc(var(--u)*15);opacity:.8;line-height:1.35}#cards .sel{background:var(--ac);color:#08080c;box-shadow:none}
 #bStart{font-size:calc(var(--u)*19);letter-spacing:.08em;padding:calc(var(--u)*12) calc(var(--u)*46);margin-top:calc(var(--u)*6)}

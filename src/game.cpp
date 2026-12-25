@@ -31,7 +31,7 @@ bool Replay::load(const std::string& path) {
 Game::Game(Renderer& r, Sound& s, std::string dir, std::vector<std::string> roots) : r_(r), snd_(s), dir_(std::move(dir)), roots_(std::move(roots)) {
     std::error_code e; fs::create_directories(dir_ + "/Replays", e); loadAll(); lib.load(roots_); findSongs(); buildSections();
     for (size_t i = 0; i < lib.levels.size(); ++i) if (lib.levels[i].id == "pointless") level_[1] = (int)i;      // the classic first level
-    collect(0); screen = set.welcomed ? Screen::Menu : Screen::Welcome; if (!set.welcomed) preset(set, 1); demo();
+    collect(0); screen = set.welcomed ? Screen::Menu : Screen::Welcome; if (!set.welcomed) preset(set, 2); demo();
 }
 Game::~Game() { save(); }
 
@@ -339,17 +339,17 @@ void Game::drawWelcome() {
     const float W = r_.width(); Col z{0.01f, 0.01f, 0.02f, 0.10f}; r_.quad({0, 0}, {W, 0}, {W, 230}, {0, 230}, z, z.alpha(0.34f)); r_.quad({0, 230}, {W, 230}, {W, 330}, {0, 330}, z.alpha(0.34f), z.alpha(0.82f)); r_.rect(0, 330, W, 390, z.alpha(0.82f)); Col ac = view_.look.accent;
     r_.text(Font::Display, 118, titleO_ - 64, 200, "AP", kInk, 1, 22); r_.text(Font::Display, 118, titleO_ + 66, 200, "THEM", kInk, 0, 22); r_.text(Font::Label, 19, W / 2, 278, "Stay in the light as the iris closes.", ink(0.85f), 0.5f);
     r_.text(Font::Label, 17, W / 2, 336, "How much trip would you like?", kInk, 0.5f, 0.4f);
-    struct O { const char *n, *a, *b; } o[3] = {{"FULL", "Strong motion, trails", "and flashing light"}, {"BALANCED", "Moving light,", "brief flashes"}, {"STILL", "Little motion,", "fewest flashes"}}; const float bw = 250, gap = 22, x0 = W / 2 - (bw * 3 + gap * 2) / 2;
+    struct O { const char *n, *a, *b; } o[3] = {{"FULL", "Every effect on: strong", "motion, flashing light"}, {"BALANCED", "Moving light,", "brief flashes"}, {"STILL", "Little motion,", "fewest flashes"}}; const float bw = 250, gap = 22, x0 = W / 2 - (bw * 3 + gap * 2) / 2;
     for (int i = 0; i < 3; ++i) { float x = x0 + i * (bw + gap); bool on = i == welcome_; r_.rect(x, 372, bw, 132, on ? ac : Col{0, 0, 0, 0.55f}); if (!on) r_.rect(x, 503, bw, 1, ink(0.35f)); Col t = on ? Col{0.03f, 0.03f, 0.05f, 1} : kInk; r_.text(Font::Display, 40, x + bw / 2, 420, o[i].n, t, 0.5f, 2); r_.text(Font::Label, 15, x + bw / 2, 452, o[i].a, t.alpha(0.8f), 0.5f); r_.text(Font::Label, 15, x + bw / 2, 473, o[i].b, t.alpha(0.8f), 0.5f);
         hit(x, 372, bw, 132, [this, i] { if (welcome_ == i) { nav(Key::Act); return; } while (welcome_ < i) nav(Key::Right); while (welcome_ > i) nav(Key::Left); }); }
-    r_.text(Font::Label, 16, W / 2, 566, "← →  choose          Space  start", kInk, 0.5f, 0.5f); r_.text(Font::Label, 14, W / 2, 600, "If flashing light can affect you, choose Still and stay off the Open Hexagon levels: some of them flash strongly by design.", ink(0.65f), 0.5f); r_.text(Font::Label, 14, W / 2, 620, "Everything can be changed later in settings.", ink(0.65f), 0.5f);
+    r_.text(Font::Label, 16, W / 2, 566, "← →  choose          Space  start", kInk, 0.5f, 0.5f); r_.text(Font::Label, 14, W / 2, 600, "If flashing light can affect you, choose Still and stay off the Open Hexagon levels: some of them flash strongly by design.", ink(0.95f), 0.5f); r_.text(Font::Label, 14, W / 2, 620, "Everything can be changed later in settings.", ink(0.65f), 0.5f);
 }
 
 // ---------------------------------------------------------------- settings
 void Game::preset(Settings& s, int w) {
     Settings d; auto keep = s; s = d; s.welcomed = keep.welcomed; s.music = keep.music; s.sfx = keep.sfx; s.packMusic = keep.packMusic; s.speed = keep.speed; s.practice = keep.practice; s.contrast = keep.contrast; s.flare = keep.flare; s.banners = keep.banners; s.vary = keep.vary; s.replays = keep.replays; s.stats = keep.stats;
     if (w == 0) { s.fps = 2; s.scale = 1; s.glow = false; s.backdrop = 1; s.particles = false; s.demo = false; s.warp = false; }
-    if (w == 2) { s.trip = 1; s.echo = s.split = true; s.hdr = true; }
+    if (w == 2) { s.trip = 1; s.echo = s.split = s.kaleido = true; s.hdr = true; }
     if (w == 3) { s.trip = 0.2f; s.flash = s.shake = s.tilt = s.field = s.warp = s.pulse = false; s.backdrop = 1; }
 }
 int Game::presetOf() const { for (int i = 0; i < 4; ++i) { Settings s = set; preset(s, i); bool same = true;

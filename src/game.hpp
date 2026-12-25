@@ -84,7 +84,7 @@ private:
     int collection_ = 0, level_[2]{0, 0}, exposure_[2]{0, 0}, simCol_ = 0, simLv_ = 0, simEx_ = 0; std::unordered_map<std::string, Record> rec_; Replay tape_, play_; size_t playAt_ = 0;
     struct Press { double t; uint8_t what; bool down; }; std::vector<Press> queue_; bool left_ = false, right_ = false, focus_ = false, slow_ = false; float swapBuf_ = 0; bool swap_ = false, first_ = true; uint8_t held_ = 0; int lastDir_ = 0; uint8_t lastBits_ = 0;
     double last_ = -1, acc_ = 0; float t_ = 0, inScreen_ = 0, iris_ = 1, flare_ = 0, flareOn_ = 0, ramp_ = 1, slide_ = 0, titleT_ = 9, bannerT_ = 9, toastT_ = 9, deadT_ = 0, wait_ = 0, dt_ = 0, saveT_ = 0, songWait_ = 0; double songAt_ = 0; float songBpm_ = 120; std::string song_; std::string banner_, toast_; bool newBest_ = false, beatBest_ = false, unscored_ = false, dirty_ = false;
-    float bestBefore_ = 0, titleO_ = 640; int endStage_ = 0; float endScore_ = 0; std::vector<Section> sections_; int section_ = 0, row_ = 0, welcome_ = 1; std::vector<Hit> hits_; V2 mouse_{-1, -1}; bool mouseDown_ = false; float drag_ = 0; Settings shown_;
+    float bestBefore_ = 0, titleO_ = 640; int endStage_ = 0; float endScore_ = 0; std::vector<Section> sections_; int section_ = 0, row_ = 0, welcome_ = 0; std::vector<Hit> hits_; V2 mouse_{-1, -1}; bool mouseDown_ = false; float drag_ = 0; Settings shown_;
 };
 
 } // namespace apo
