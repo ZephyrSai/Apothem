@@ -105,8 +105,8 @@ you can add it to the home screen and play offline, with every track you have al
 
 | Touch | What it does |
 |---|---|
-| Hold the left or right half | Move |
-| Flick up, or JUMP | Jump to the far side, in levels that allow it |
+| Slide a thumb left or right | Turn the pointer, exactly as far as you slide |
+| Tap, flick up, or JUMP | Jump to the far side, in levels that allow it |
 | Hold SLOW | Slow time, once charged |
 | Swipe the level wheel | Choose a level |
 
@@ -117,9 +117,16 @@ Safari and Firefox leave full screen whenever you press Esc, so use Q there to g
 The game draws as many frames as the browser allows. Safari on a Mac stops at 60 a second unless you turn off
 "Prefer Page Rendering Updates near 60fps" under Settings, Feature Flags; Chrome, Edge and Opera follow the screen.
 
+Settings, Touch sets how far a slide turns, moves the buttons to the other side, or brings back holding the left or
+right half of the screen to turn. The pause screen switches between the two as well. Holding starts gently, so a tap is a
+nudge. Both press only what a keyboard has, so scores and replays work the same.
+
+On phones, Apothem levels are a little easier: patterns leave slightly more time, tighten later, and forgive a touch on the
+very edge of a wall. Settings, Touch, "Easier on phones" turns that off. Open Hexagon levels always play as in the original.
+
 On phones the game is made to be played sideways. Android phones lock it sideways when you press PLAY; iPhones do not
 allow that, so holding one upright shows a reminder, with a button to play upright anyway. Turning the phone during a
-run pauses it. Settings, Extras, "Sideways on phones" switches this off.
+run pauses it. Settings, Touch, "Sideways on phones" switches this off.
 
 The controls on screen follow what you use: touch the screen and the buttons appear, press a key or use a mouse or
 controller and they go away. Keys, mouse and controllers work as on the Mac.

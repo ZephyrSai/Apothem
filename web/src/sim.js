@@ -56,7 +56,7 @@ export class Sim {
         this.walls = []; this.freeWalls = []; this.timeline = new Timeline(); this.eventTimeline = new Timeline(); this.messageTimeline = new Timeline(); this.customTimelines = []; this.events = []; this.message = '';
         this.angle = this.lastAngle = this.tiltDir = this.swapTimer = this.hitFlash = 0; this.justSwapped = false; this.total = this.played = 0; this.pause = 6; this.incClock = 0; this.ticks = 0;
         this.pulse = 75; this.pulseDir = 1; this.pulseDelay = this.beatPulse = this.beatPulseDelay = 0; this.pulse3D = this.pulse3DDir = 1; this.flash = 0; this.flashCol = [1, 1, 1, 1]; this.radius = 75; this.fastSpin = this.rotation = this.lastRotation = 0;
-        this.pulse3DSpeed = 0.01; this.pulse3DMin = 0; this.pulse3DMax = 3.2; this.started = this.dead = this.mustChangeSides = this.scoreOverridden = false; this.showTrail = true; this.customScore = 0; this.deathTime = 0; this.stage = 0; this.grazes = 0; this.move = 0; this.focus = this.jump = this.moved = false; this.stride = 0;       // how far one step carries the player, and whether a script moved the player this step
+        this.pulse3DSpeed = 0.01; this.pulse3DMin = 0; this.pulse3DMax = 3.2; this.started = this.dead = this.mustChangeSides = this.scoreOverridden = false; this.showTrail = true; this.customScore = 0; this.deathTime = 0; this.stage = 0; this.grazes = 0; this.move = 0; this.focus = this.jump = this.moved = false; this.stride = 0; this.ease = 0;       // how far one step carries the player, and whether a script moved the player this step
         this.swapTimer = this.swapCooldown(); dir.init(this); const l = this.ls; l.sides = Math.max(3, l.sides); this.pulseDelay += l.pulseInitialDelay; this.beatPulseDelay += l.beatPulseInitialDelay; if (dir.native) this.swapTimer = this.swapCooldown(); this.refreshBeatPulse();
     }
     begin() { this.resetTime(); this.customScore = 0; this.started = true; this.dir.load(this); }
@@ -149,10 +149,10 @@ export class Sim {
     resolve() {
         let any = false;
         for (const w of this.walls) {
-            if (!this.wallHits(w, this.angle)) continue; any = true; const carry = w.timed ? 0 : w.curve.v / 60 * FT * 1.02, slope = w.timed && w.hold > 0 ? Math.abs(w.offOut - w.offIn) / w.hold / RATE : 0, give = rad(w.timed ? 1.3 : 0.4) + slope * 2.2 + Math.abs(carry) * 0.5;
+            if (!this.wallHits(w, this.angle)) continue; any = true; const carry = w.timed ? 0 : w.curve.v / 60 * FT * 1.02, slope = w.timed && w.hold > 0 ? Math.abs(w.offOut - w.offIn) / w.hold / RATE : 0, give = rad((w.timed ? 1.3 : 0.4) + this.ease * 3) + slope * 2.2 + Math.abs(carry) * 0.5;
             if (!this.fix(a => this.wallHits(w, a), carry, give)) { this.kill(false); return; }
         }
-        for (const w of this.freeWalls) { if (!w.alive || !w.collide || !this.freeHits(w, this.angle)) continue; any = true; if (w.deadly || !this.fix(a => this.freeHits(w, a), 0, rad(1.2))) { this.kill(false); return; } }
+        for (const w of this.freeWalls) { if (!w.alive || !w.collide || !this.freeHits(w, this.angle)) continue; any = true; if (w.deadly || !this.fix(a => this.freeHits(w, a), 0, rad(1.2 + this.ease * 3))) { this.kill(false); return; } }
         if (any && this.blocked(this.angle)) this.kill(false);
     }
     step(move, focus, swap) {

@@ -37,6 +37,8 @@ class Score {
         const phrase = Math.floor(beat / 16); if (phrase !== this.lastPhrase) { this.lastPhrase = phrase; if (phrase > 0) { this.spinDir = s.rng.chance(0.75) ? -this.spinDir : this.spinDir; this.spinAmt = s.rng.range(0.6, 1.15); } }
         this.spin = approach(this.spin, this.spinDir * this.spinAmt * d.spin * (1 + 0.13 * s.stage), 2.2, ft / 60); s.rotation += this.spin * ft / 60; s.ls.rotationSpeed = this.spin / 600; this.graze(s, now);
     }
+    // On small screens the patterns ask for a little less and tighten later. The music, the beat and the speed of the walls stay. Today's Light keeps the same walls for everyone.
+    gentle(s) { return s.ease > 0 && !(this.def.mods & Daily); }
     boost(s) { return (1 + 0.035 * s.stage) * (s.difficulty > 1.01 ? 1.2 : 1); }
     remix(s, st) { this.mods = this.def.mods & (Mixed | Daily) | Shifts | (st === 0 ? 0 : pool[s.rng.irange(1, 6)]); }
     place(s, r, v) {
@@ -50,7 +52,7 @@ class Score {
     moveGap(s, beats, hold, limit, must = true) { const m = Math.min(this.hop(beats, hold), limit, this.n >> 1); if (m < 1) return 0; const k = s.rng.irange(must ? 1 : 0, m); return s.rng.chance(0.5) ? k : -k; }
     // Pillars of light cross the room four to a beat, in pairs. The opening between them winds, jumps, narrows and bends; stay inside it.
     verse(s) {
-        const R = s.rng, dense = f32(sat(s.stage / 6 + (s.difficulty > 1.01 ? 0.3 : 0))), A = 36 + 22 * dense, H = 47 - 16 * dense, reach = 4 + 30 * dense, period = dense > 0.7 ? 4 : dense > 0.3 ? 16 / 3 : 8;
+        const R = s.rng, gentle = this.gentle(s), dense = f32(sat(s.stage / (gentle ? 8 : 6) + (s.difficulty > 1.01 ? 0.3 : 0))), A = 36 + 22 * dense, H = (47 - 16 * dense) * (gentle ? 1.15 : 1), reach = 4 + 30 * dense, period = dense > 0.7 ? 4 : dense > 0.3 ? 16 / 3 : 8;
         let kind = 0; if (this.count) for (let t = 0; t < 40; ++t) { kind = R.irange(0, dense > 0.15 ? 6 : 3); if (kind !== this.lastPick) break; } this.lastPick = kind;
         if (!this.count) this.way = R.chance(0.5) ? 0 : PI; else { const t = R.irange(0, 3); if (t) { this.way += t === 1 ? PI : t === 2 ? PI / 2 : -PI / 2; this.cursor += 1.5; } } ++this.count;       // the next stretch may come from another side
         const sign = R.chance(0.5) ? 1 : -1, turn = R.chance(0.5) ? 1 : -1, bends = R.chance(f32(dense * f32(0.7))), bend = turn * (kind === 6 ? 1.2 + dense : bends ? 0.25 + 0.65 * dense : 0) * PI / 180, at = [0, 0, 0, 0, 0, 0, 0, 0, 0]; for (let i = 1; i < 8; ++i) { const k = R.irange(0, 1), was = at[i - 1]; at[i] = was === 0 ? k ? 1 : -1 : k ? 0 : -was; }
@@ -80,7 +82,7 @@ class Score {
         }
     }
     compose(s) {
-        const d = this.def, R = s.rng, dense = f32(sat(s.stage / 6 + (s.difficulty > 1.01 ? 0.3 : 0))); this.react = f32(mix(0.23, 0.11, dense));
+        const d = this.def, R = s.rng, gentle = this.gentle(s), dense = f32(sat(s.stage / (gentle ? 8 : 6) + (s.difficulty > 1.01 ? 0.3 : 0))); this.react = f32(mix(0.23, 0.11, dense) + (gentle ? 0.03 : 0));
         if (this.pendingMix >= 0) { this.remix(s, this.pendingMix); this.pendingMix = -1; this.cursor += 1; } this.rushAmt = d.id === 'singularity' ? 0.12 : 0; ++this.count;
         if (this.mods & Shifts && this.count % 4 === 0) { const to = d.sides[(this.count >> 2) % 6]; if (to !== this.n) { this.cursor += 1.5; this.shifts.push([this.cursor - 0.5, to]); const at = this.gap * TAU / this.n; this.n = to; this.gap = nearest(at, this.n); this.cursor += 1.5; } }
         this.swirl = this.mods & Swirl ? (R.chance(0.5) ? 1 : -1) * mix(0.35, 0.8, dense) : 0; const n = this.n; let pick = 0;

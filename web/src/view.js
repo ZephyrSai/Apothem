@@ -35,7 +35,7 @@ export class View {
         const k = this.look, ft = dt * 60, most = Math.min(1, set.trip / 0.7), y = k.style = s.dir.style; let m = y.mainCol(); const lum = Math.max(m[0], m[1], m[2]); if (lum < 0.55) m = mixc(m, WHITE, 0.9 - lum); k.accent = k.wall = alpha(m, 1); k.hot = WHITE; k.deep = scaled(y.bg(0), 0.5); k.mid = y.bg(1);
         k.pitch = k.bowl = k.twist = k.ripple = k.kick = k.leadAmt = k.waveAmt = k.burst = k.gone = k.dark = k.blinkReady = k.beat = 0; k.az = PI / 2; k.lift = k.punch = k.morph = k.iris = 1; k.sidesA = k.sidesB = Math.max(3, s.ls.sides);
         k.zoom = 1 / Math.max(0.05, set.pulse ? mix(1, s.pulse / s.ls.pulseMin, most) : 1); k.effect = y.skew * s.pulse3D * most; k.squash = set.tilt ? Math.max(0.1, 1 + k.effect) : 1;
-        const goal = s.dead ? k.lean : s.move, step = ft / 10 * (s.move ? 2 : 1); k.lean += clamp(goal - k.lean, -step, step); this.narrow = clamp(this.narrow + (s.focus ? 0.1 : -0.1) * ft, 0, 1); k.wide = 4.5 * (1 - smooth(this.narrow));
+        const goal = s.dead ? k.lean : s.move, step = ft / 10 * (s.move ? 2 : 1); k.lean += clamp(goal - k.lean, -step, step); this.narrow = clamp(this.narrow + (s.focus && !this.thumb ? 0.1 : -0.1) * ft, 0, 1); k.wide = 4.5 * (1 - smooth(this.narrow));
         const hurt = s.dead || s.hitFlash > 0; k.deadHue = hurt ? (Math.max(0, k.deadHue) + 18 * ft) % 360 : -1; this.blink = (this.blink + ft / 3) % 6; k.body = !s.dead && s.ls.swapEnabled && s.swapReady() ? hue(this.blink / 12 % 0.2) : hurt ? hue(k.deadHue / 360) : y.calc(y.player);
         this.jolt = Math.max(0, this.jolt - ft); const j = set.shake ? (s.dead ? this.jolt : s.ls.cameraShake) * most : 0; k.shakeX = this.rng.range(-1, 1) * j; k.shakeY = this.rng.range(-1, 1) * j;
     }

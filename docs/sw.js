@@ -1,5 +1,5 @@
 // Opens the newest page when there is a connection and the last good copy when there is none. Tracks are kept once they have been heard.
-const NAME = 'apothem.2-610d935b9ca0', MUSIC = 'tracks-1', FILES = ['./', 'icon-192.png', 'icon-512.png', 'app.webmanifest'];
+const NAME = 'apothem.2-5ef03432e551', MUSIC = 'tracks-1', FILES = ['./', 'icon-192.png', 'icon-512.png', 'app.webmanifest'];
 // "reload" goes past the browser's own cache, which could otherwise hand back the previous page and keep it here for good.
 self.addEventListener('install', e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil((async () => {

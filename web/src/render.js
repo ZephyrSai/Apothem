@@ -149,7 +149,7 @@ export class Renderer {
     kite(at, t, tip, side, back, spread, z, c, tail) { const a = P(t, tip), l = P(t - spread, side), r = P(t + spread, side), b = P(t + PI, back), o = q => [at[0] + q[0], at[1] + q[1]]; this.tri(o(a), o(l), o(r), z, c, tail, tail); this.tri(o(l), o(b), o(r), z, tail, tail, tail); }
     mote(sim, k, set, ang, R) {
         let f = this.n; const at = P(ang, R), ac = k.accent; if (set.trail) this.trail(k, R, 2, ac, 5); if (set.glow && !sim.dead) this.blob(at[0], at[1], 34 + 3 * k.kick, alpha(ac, 0.55), 2); this.sparks(k); this.add('glow', f, false); if (sim.dead) return;
-        f = this.n; const t = ang + sim.tiltDir * rad(17), dark = scaled(k.deep, 0.35); this.kite(at, t, 14, 9.6, 7.6, rad(102), 2, dark, dark); this.kite(at, t, 11, 6.6, 4.6, rad(102), 2.4, WHITE, mixc(ac, WHITE, 0.45));
+        f = this.n; const t = ang + sim.tiltDir * rad(17), dark = scaled(k.deep, 0.35); const m = k.mark || 1; this.kite(at, t, 14 * m, 9.6 * m, 7.6 * m, rad(102), 2, dark, dark); this.kite(at, t, 11 * m, 6.6 * m, 4.6 * m, rad(102), 2.4, WHITE, mixc(ac, WHITE, 0.45));
         if (k.blinkReady > 0) { const o = P(ang + PI, R), g = alpha(ac, 0.55 * k.blinkReady); for (let i = 0; i < 4; ++i) { const p = P(i * PI / 2, 7), q = P((i + 1) * PI / 2, 7); this.edge([o[0] + p[0], o[1] + p[1]], [o[0] + q[0], o[1] + q[1]], 1.2, 1.2, g); } } this.add('solid', f, false);
     }
     // Pack levels, drawn in the order and with the sizes Open Hexagon uses: floor, copies below, trail, walls, cap, centre, player.
